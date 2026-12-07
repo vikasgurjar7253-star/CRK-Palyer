@@ -1,0 +1,245 @@
+name: Build CRK Player
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create app files
+        run: |
+          cat > settings.gradle <<'END_OF_FILE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "CRKPlayer"
+          END_OF_FILE
+          cat > gradle.properties <<'END_OF_FILE'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          END_OF_FILE
+          cat > build.gradle <<'END_OF_FILE'
+          plugins {
+              id "com.android.application" version "8.5.2"
+              id "org.jetbrains.kotlin.android" version "1.9.24"
+          }
+          android {
+              namespace "com.crk.player"
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.crk.player"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "0.1"
+                  ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation "org.videolan.android:libvlc-all:3.6.0"
+          }
+          END_OF_FILE
+          mkdir -p src/main
+          cat > src/main/AndroidManifest.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <application android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".PlayerActivity" android:exported="false"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+              </application>
+          </manifest>
+          END_OF_FILE
+          mkdir -p src/main/res/values
+          cat > src/main/res/values/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">CRK Player</string>
+              <string name="allow">Please allow access to videos</string>
+              <string name="no_videos">No videos found</string>
+              <string name="play_error">This video could not be played</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-hi
+          cat > src/main/res/values-hi/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">CRK Player</string>
+              <string name="allow">वीडियो देखने की अनुमति दें</string>
+              <string name="no_videos">कोई वीडियो नहीं मिला</string>
+              <string name="play_error">यह वीडियो नहीं चल पाया</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/MainActivity.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.ContentUris
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.MediaStore
+          import android.widget.ArrayAdapter
+          import android.widget.ListView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+              private lateinit var list: ListView
+              private val uris = mutableListOf<Uri>()
+              private val permission =
+                  if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
+                  else Manifest.permission.READ_EXTERNAL_STORAGE
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  list = ListView(this)
+                  setContentView(list)
+                  list.setOnItemClickListener { _, _, position, _ ->
+                      startActivity(Intent(this, PlayerActivity::class.java).setData(uris[position]))
+                  }
+                  if (allowed()) loadVideos() else requestPermissions(arrayOf(permission), 1)
+              }
+
+              private fun allowed() = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+              override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+                  super.onRequestPermissionsResult(code, permissions, results)
+                  if (allowed()) loadVideos()
+                  else Toast.makeText(this, R.string.allow, Toast.LENGTH_LONG).show()
+              }
+
+              private fun loadVideos() {
+                  val names = mutableListOf<String>()
+                  uris.clear()
+                  val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                  val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME)
+                  contentResolver.query(base, columns, null, null, "date_added DESC")?.use { c ->
+                      while (c.moveToNext()) {
+                          uris.add(ContentUris.withAppendedId(base, c.getLong(0)))
+                          names.add(c.getString(1) ?: "Video")
+                      }
+                  }
+                  list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
+                  if (names.isEmpty()) Toast.makeText(this, R.string.no_videos, Toast.LENGTH_LONG).show()
+              }
+          }
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/PlayerActivity.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.os.ParcelFileDescriptor
+          import android.view.Gravity
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.Toast
+          import org.videolan.libvlc.LibVLC
+          import org.videolan.libvlc.Media
+          import org.videolan.libvlc.MediaPlayer
+          import org.videolan.libvlc.util.VLCVideoLayout
+
+          class PlayerActivity : Activity() {
+              private lateinit var vlc: LibVLC
+              private lateinit var player: MediaPlayer
+              private lateinit var video: VLCVideoLayout
+              private var file: ParcelFileDescriptor? = null
+              private var position = 0L
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  vlc = LibVLC(this)
+                  player = MediaPlayer(vlc)
+                  video = VLCVideoLayout(this)
+
+                  val controls = LinearLayout(this)
+                  controls.gravity = Gravity.CENTER
+                  controls.addView(button("-10s") { player.setTime(maxOf(0L, player.time - 10000)) })
+                  controls.addView(button("Play / Pause") { if (player.isPlaying) player.pause() else player.play() })
+                  controls.addView(button("+10s") { player.setTime(player.time + 10000) })
+
+                  val root = FrameLayout(this)
+                  root.addView(video)
+                  root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                  setContentView(root)
+
+                  player.setEventListener(MediaPlayer.EventListener { event ->
+                      if (event.type == MediaPlayer.Event.EncounteredError) {
+                          Toast.makeText(this, R.string.play_error, Toast.LENGTH_LONG).show()
+                      } else if (event.type == MediaPlayer.Event.EndReached) {
+                          finish()
+                      }
+                  })
+              }
+
+              private fun button(label: String, action: () -> Unit): Button {
+                  val b = Button(this)
+                  b.text = label
+                  b.setOnClickListener { action() }
+                  return b
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  player.attachViews(video, null, false, false)
+                  val uri = intent.data ?: return finish()
+                  file = contentResolver.openFileDescriptor(uri, "r")
+                  val descriptor = file?.fileDescriptor ?: return finish()
+                  val media = Media(vlc, descriptor)
+                  media.setHWDecoderEnabled(true, false)
+                  media.addOption(":start-time=" + position / 1000)
+                  player.media = media
+                  media.release()
+                  player.play()
+              }
+
+              override fun onStop() {
+                  super.onStop()
+                  position = maxOf(0L, player.time)
+                  player.stop()
+                  player.detachViews()
+                  file?.close()
+                  file = null
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  player.release()
+                  vlc.release()
+              }
+          }
+          END_OF_FILE
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CRK-Player-APK
+          path: build/outputs/apk/debug/*.apk
