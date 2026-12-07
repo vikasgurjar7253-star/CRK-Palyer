@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 3
-                  versionName "0.3"
+                  versionCode 4
+                  versionName "0.4"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -100,17 +100,32 @@ jobs:
           import android.content.ContentUris
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.graphics.Bitmap
           import android.net.Uri
           import android.os.Build
           import android.os.Bundle
           import android.provider.MediaStore
-          import android.widget.ArrayAdapter
+          import android.util.LruCache
+          import android.util.Size
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.BaseAdapter
+          import android.widget.ImageView
+          import android.widget.LinearLayout
           import android.widget.ListView
+          import android.widget.TextView
           import android.widget.Toast
+          import java.util.concurrent.Executors
+
+          class Video(val id: Long, val uri: Uri, val name: String, val folderId: String, val folder: String)
 
           class MainActivity : Activity() {
               private lateinit var list: ListView
-              private val uris = mutableListOf<Uri>()
+              private var videos = listOf<Video>()
+              private var openFolder: String? = null
+              private val worker = Executors.newFixedThreadPool(2)
+              private val cache = LruCache<Long, Bitmap>(80)
               private val permission =
                   if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
                   else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -119,10 +134,13 @@ jobs:
                   super.onCreate(savedInstanceState)
                   list = ListView(this)
                   setContentView(list)
-                  list.setOnItemClickListener { _, _, position, _ ->
-                      startActivity(Intent(this, PlayerActivity::class.java).setData(uris[position]))
-                  }
+                  openFolder = savedInstanceState?.getString("folder")
                   if (allowed()) loadVideos() else requestPermissions(arrayOf(permission), 1)
+              }
+
+              override fun onSaveInstanceState(out: Bundle) {
+                  super.onSaveInstanceState(out)
+                  out.putString("folder", openFolder)
               }
 
               private fun allowed() = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -134,18 +152,92 @@ jobs:
               }
 
               private fun loadVideos() {
-                  val names = mutableListOf<String>()
-                  uris.clear()
+                  val found = mutableListOf<Video>()
                   val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                  val columns = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME)
+                  val columns = arrayOf("_id", "_display_name", "bucket_id", "bucket_display_name")
                   contentResolver.query(base, columns, null, null, "date_added DESC")?.use { c ->
                       while (c.moveToNext()) {
-                          uris.add(ContentUris.withAppendedId(base, c.getLong(0)))
-                          names.add(c.getString(1) ?: "Video")
+                          val id = c.getLong(0)
+                          found.add(Video(id, ContentUris.withAppendedId(base, id), c.getString(1) ?: "Video",
+                              c.getString(2) ?: "", c.getString(3) ?: "Storage"))
                       }
                   }
-                  list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
-                  if (names.isEmpty()) Toast.makeText(this, R.string.no_videos, Toast.LENGTH_LONG).show()
+                  videos = found
+                  if (found.isEmpty()) Toast.makeText(this, R.string.no_videos, Toast.LENGTH_LONG).show()
+                  showList()
+              }
+
+              private fun showList() {
+                  val folder = openFolder
+                  if (folder == null) {
+                      val folders = videos.groupBy { it.folderId }.values.toList()
+                      val titles = folders.map { "📁 " + it[0].folder + " (" + it.size + ")" }
+                      list.adapter = Rows(titles, folders.map { it[0] })
+                      list.setOnItemClickListener { _, _, position, _ ->
+                          openFolder = folders[position][0].folderId
+                          showList()
+                      }
+                  } else {
+                      val inside = videos.filter { it.folderId == folder }
+                      list.adapter = Rows(inside.map { it.name }, inside)
+                      list.setOnItemClickListener { _, _, position, _ ->
+                          startActivity(Intent(this, PlayerActivity::class.java).setData(inside[position].uri))
+                      }
+                  }
+              }
+
+              inner class Rows(private val titles: List<String>, private val pictures: List<Video>) : BaseAdapter() {
+                  override fun getCount() = titles.size
+                  override fun getItem(position: Int): Any = titles[position]
+                  override fun getItemId(position: Int) = position.toLong()
+
+                  override fun getView(position: Int, old: View?, parent: ViewGroup): View {
+                      val row = (old as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                          gravity = Gravity.CENTER_VERTICAL
+                          setPadding(24, 16, 24, 16)
+                          val image = ImageView(context)
+                          image.scaleType = ImageView.ScaleType.CENTER_CROP
+                          addView(image, LinearLayout.LayoutParams(240, 135))
+                          val title = TextView(context)
+                          title.textSize = 16f
+                          title.setPadding(24, 0, 0, 0)
+                          addView(title)
+                      }
+                      val image = row.getChildAt(0) as ImageView
+                      (row.getChildAt(1) as TextView).text = titles[position]
+                      val video = pictures[position]
+                      image.tag = video.id
+                      val saved = cache.get(video.id)
+                      image.setImageBitmap(saved)
+                      if (saved == null) worker.execute {
+                          val picture = thumbnail(video) ?: return@execute
+                          cache.put(video.id, picture)
+                          runOnUiThread { if (image.tag == video.id) image.setImageBitmap(picture) }
+                      }
+                      return row
+                  }
+              }
+
+              @Suppress("DEPRECATION")
+              private fun thumbnail(video: Video): Bitmap? = try {
+                  if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(video.uri, Size(240, 135), null)
+                  else MediaStore.Video.Thumbnails.getThumbnail(
+                      contentResolver, video.id, MediaStore.Video.Thumbnails.MINI_KIND, null)
+              } catch (e: Exception) {
+                  null
+              }
+
+              @Deprecated("Deprecated in Java")
+              override fun onBackPressed() {
+                  if (openFolder != null) {
+                      openFolder = null
+                      showList()
+                  } else super.onBackPressed()
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  worker.shutdownNow()
               }
           }
           END_OF_FILE
@@ -154,6 +246,7 @@ jobs:
           package com.crk.player
 
           import android.app.Activity
+          import android.app.AlertDialog
           import android.content.pm.ActivityInfo
           import android.content.res.Configuration
           import android.graphics.Color
@@ -192,6 +285,9 @@ jobs:
               private var position = 0L
               private var locked = false
               private var dragging = false
+              private var speed = 1.0f
+              private var ended = false
+              private lateinit var speedButton: Button
 
               private var downX = 0f
               private var downY = 0f
@@ -219,6 +315,8 @@ jobs:
                   super.onCreate(savedInstanceState)
                   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                   audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                  position = getSharedPreferences("resume", MODE_PRIVATE).getLong(intent.data.toString(), 0L)
+                  speed = savedInstanceState?.getFloat("speed") ?: 1.0f
                   vlc = LibVLC(this)
                   player = MediaPlayer(vlc)
                   video = VLCVideoLayout(this)
@@ -244,6 +342,12 @@ jobs:
                   addButton(buttons, "⏯") { if (player.isPlaying) player.pause() else player.play() }
                   addButton(buttons, "+10s") { player.setTime(player.time + 10000) }
                   addButton(buttons, "⟳") { rotate() }
+
+                  speedButton = Button(this)
+                  speedButton.isAllCaps = false
+                  speedButton.text = speedText(speed)
+                  speedButton.setOnClickListener { chooseSpeed() }
+                  buttons.addView(speedButton, LinearLayout.LayoutParams(0, -2, 1f))
 
                   controls = LinearLayout(this)
                   controls.orientation = LinearLayout.VERTICAL
@@ -274,7 +378,10 @@ jobs:
                   player.setEventListener(MediaPlayer.EventListener { event ->
                       if (event.type == MediaPlayer.Event.EncounteredError) {
                           Toast.makeText(this, R.string.play_error, Toast.LENGTH_LONG).show()
+                      } else if (event.type == MediaPlayer.Event.Playing) {
+                          player.setRate(speed)
                       } else if (event.type == MediaPlayer.Event.EndReached) {
+                          ended = true
                           finish()
                       }
                   })
@@ -297,6 +404,43 @@ jobs:
               private fun clock(ms: Long): String {
                   val s = ms / 1000
                   return String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+              }
+
+              private fun speedText(value: Float) = String.format("%.1fx", value)
+
+              private fun chooseSpeed() {
+                  val text = label()
+                  text.textSize = 24f
+                  text.gravity = Gravity.CENTER
+                  text.text = speedText(speed)
+                  val bar = SeekBar(this)
+                  bar.max = 39
+                  bar.progress = Math.round(speed * 10) - 1
+                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
+                          speed = (value + 1) / 10f
+                          player.setRate(speed)
+                          text.text = speedText(speed)
+                          speedButton.text = speedText(speed)
+                      }
+                      override fun onStartTrackingTouch(b: SeekBar) {}
+                      override fun onStopTrackingTouch(b: SeekBar) {}
+                  })
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.VERTICAL
+                  box.setPadding(32, 32, 32, 32)
+                  box.addView(text)
+                  box.addView(bar, LinearLayout.LayoutParams(-1, -2))
+                  AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                      .setView(box)
+                      .setNeutralButton("1.0x") { _, _ -> bar.progress = 9 }
+                      .setPositiveButton("OK", null)
+                      .show()
+              }
+
+              override fun onSaveInstanceState(out: Bundle) {
+                  super.onSaveInstanceState(out)
+                  out.putFloat("speed", speed)
               }
 
               private fun rotate() {
@@ -391,7 +535,13 @@ jobs:
               override fun onStop() {
                   super.onStop()
                   handler.removeCallbacks(tick)
-                  position = maxOf(0L, player.time)
+                  if (player.time > 0) position = player.time
+                  val length = player.length
+                  val store = getSharedPreferences("resume", MODE_PRIVATE).edit()
+                  val key = intent.data.toString()
+                  if (ended || (length > 0 && position > length - 5000)) store.remove(key)
+                  else store.putLong(key, position)
+                  store.apply()
                   player.stop()
                   player.detachViews()
                   file?.close()
