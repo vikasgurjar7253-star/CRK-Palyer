@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 7
-                  versionName "0.7"
+                  versionCode 8
+                  versionName "0.8"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -253,6 +253,7 @@ jobs:
                   miniPlay = button("\u23EF") { music("toggle") }
                   mini.addView(miniPlay)
                   mini.addView(button("\u23ED") { music("next") })
+                  mini.addView(button("\u2699") { soundMenu() })
                   mini.addView(button("\u2715") { music("stop") })
                   page.addView(mini, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(6)) })
 
@@ -307,6 +308,15 @@ jobs:
                   val intent = Intent(this, MusicService::class.java).setAction(action)
                   if (action == "play" && Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
                   else startService(intent)
+              }
+
+              private fun soundMenu() {
+                  AlertDialog.Builder(this)
+                      .setItems(arrayOf("Equalizer", "Sleep timer")) { _, which ->
+                          if (which == 1) Sound.sleep(this)
+                          else MusicService.active?.let { Sound.equalizer(this, it) }
+                      }
+                      .show()
               }
 
               private fun showMini() {
@@ -539,7 +549,10 @@ jobs:
           import kotlin.math.abs
 
           class PlayerActivity : Activity() {
-              companion object { private var current: PlayerActivity? = null }
+              companion object {
+                  private var current: PlayerActivity? = null
+                  fun pauseNow() { current?.let { if (it.player.isPlaying) it.player.pause() } }
+              }
               private var subtitle: String? = null
               private var subtitleAdded = false
               private lateinit var vlc: LibVLC
@@ -634,6 +647,8 @@ jobs:
                   extra.gravity = Gravity.CENTER
                   addButton(extra, "CC / Subtitle") { pickSubtitle() }
                   if (Build.VERSION.SDK_INT >= 26) addButton(extra, "\u29C9 Floating") { floating() }
+                  addButton(extra, "\uD83C\uDF9A EQ") { Sound.equalizer(this, player) }
+                  addButton(extra, "\u23F2 Sleep") { Sound.sleep(this) }
                   controls.addView(extra)
 
                   info = label()
@@ -874,6 +889,7 @@ jobs:
                   media.addOption(":start-time=" + position / 1000)
                   player.media = media
                   media.release()
+                  Sound.apply(this, player)
                   player.play()
                   handler.post(tick)
               }
@@ -945,6 +961,7 @@ jobs:
                   var now: String? = null
                   var playing = false
                   var changed: (() -> Unit)? = null
+                  var active: MediaPlayer? = null
               }
 
               private lateinit var vlc: LibVLC
@@ -978,6 +995,7 @@ jobs:
                   audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                   vlc = LibVLC(this)
                   player = MediaPlayer(vlc)
+                  active = player
                   player.setEventListener(MediaPlayer.EventListener { event ->
                       if (event.type == MediaPlayer.Event.Playing) {
                           failures = 0
@@ -1023,6 +1041,7 @@ jobs:
                       val media = Media(vlc, file!!.fileDescriptor)
                       player.media = media
                       media.release()
+                      Sound.apply(this, player)
                       player.play()
                   } catch (e: Exception) {
                       stopSelf()
@@ -1085,6 +1104,7 @@ jobs:
                   handler.removeCallbacksAndMessages(null)
                   unregisterReceiver(unplugged)
                   audio.abandonAudioFocus(focus)
+                  active = null
                   player.stop()
                   player.release()
                   vlc.release()
@@ -1092,6 +1112,126 @@ jobs:
                   now = null
                   playing = false
                   changed?.invoke()
+              }
+          }
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/Sound.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Handler
+          import android.os.Looper
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.TextView
+          import android.widget.Toast
+          import org.videolan.libvlc.MediaPlayer
+
+          object Sound {
+              private val theme = android.R.style.Theme_DeviceDefault_Dialog_Alert
+
+              private fun store(context: Context) = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
+
+              private fun load(context: Context): MediaPlayer.Equalizer {
+                  val equalizer = MediaPlayer.Equalizer.create()
+                  val saved = store(context)
+                  equalizer.setPreAmp(saved.getFloat("pre", 0f))
+                  for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
+                      equalizer.setAmp(band, saved.getFloat("band$band", 0f))
+                  }
+                  return equalizer
+              }
+
+              fun apply(context: Context, player: MediaPlayer) {
+                  if (store(context).getBoolean("on", false)) player.setEqualizer(load(context))
+                  else player.setEqualizer(null)
+              }
+
+              fun equalizer(activity: Activity, player: MediaPlayer) {
+                  val current = load(activity)
+                  val box = LinearLayout(activity)
+                  box.orientation = LinearLayout.VERTICAL
+                  box.setPadding(32, 16, 32, 16)
+                  for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
+                      val hz = MediaPlayer.Equalizer.getBandFrequency(band).toInt()
+                      val name = TextView(activity)
+                      name.text = if (hz >= 1000) "" + hz / 1000 + " kHz" else "$hz Hz"
+                      box.addView(name)
+                      val bar = SeekBar(activity)
+                      bar.max = 40
+                      bar.progress = current.getAmp(band).toInt() + 20
+                      bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
+                              if (!fromUser) return
+                              store(activity).edit().putBoolean("on", true).putFloat("band$band", value - 20f).apply()
+                              apply(activity, player)
+                          }
+                          override fun onStartTrackingTouch(b: SeekBar) {}
+                          override fun onStopTrackingTouch(b: SeekBar) {}
+                      })
+                      box.addView(bar, LinearLayout.LayoutParams(-1, -2))
+                  }
+                  val scroll = ScrollView(activity)
+                  scroll.addView(box)
+                  AlertDialog.Builder(activity, theme)
+                      .setTitle("Equalizer")
+                      .setView(scroll)
+                      .setPositiveButton("OK", null)
+                      .setNegativeButton("Off") { _, _ ->
+                          store(activity).edit().clear().apply()
+                          apply(activity, player)
+                      }
+                      .setNeutralButton("Presets") { _, _ -> presets(activity, player) }
+                      .show()
+              }
+
+              private fun presets(activity: Activity, player: MediaPlayer) {
+                  val names = Array(MediaPlayer.Equalizer.getPresetCount()) { MediaPlayer.Equalizer.getPresetName(it) }
+                  AlertDialog.Builder(activity, theme)
+                      .setTitle("Presets")
+                      .setItems(names) { _, which ->
+                          val chosen = MediaPlayer.Equalizer.createFromPreset(which)
+                          val edit = store(activity).edit()
+                          edit.putBoolean("on", true).putFloat("pre", chosen.preAmp)
+                          for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
+                              edit.putFloat("band$band", chosen.getAmp(band))
+                          }
+                          edit.apply()
+                          apply(activity, player)
+                          equalizer(activity, player)
+                      }
+                      .show()
+              }
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var pending: Runnable? = null
+
+              fun sleep(activity: Activity) {
+                  val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
+                  val names = Array(minutes.size) { if (it == 0) "Off" else "" + minutes[it] + " min" }
+                  AlertDialog.Builder(activity, theme)
+                      .setTitle("Sleep timer")
+                      .setItems(names) { _, which ->
+                          pending?.let { handler.removeCallbacks(it) }
+                          pending = null
+                          if (which > 0) {
+                              val app = activity.applicationContext
+                              val task = Runnable {
+                                  app.stopService(Intent(app, MusicService::class.java))
+                                  PlayerActivity.pauseNow()
+                                  pending = null
+                              }
+                              pending = task
+                              handler.postDelayed(task, minutes[which] * 60000L)
+                          }
+                          Toast.makeText(activity, "Sleep timer: " + names[which], Toast.LENGTH_SHORT).show()
+                      }
+                      .show()
               }
           }
           END_OF_FILE
