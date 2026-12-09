@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 9
-                  versionName "0.9"
+                  versionCode 10
+                  versionName "1.0"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -63,7 +63,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <application android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <application android:supportsRtl="true" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -82,7 +82,29 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">CRK Player</string>
-              <string name="allow">Please allow access to videos</string>
+              <string name="search">Search</string>
+              <string name="videos">Videos</string>
+              <string name="folders">Folders</string>
+              <string name="music">Music</string>
+              <string name="about">About</string>
+              <string name="language">Language</string>
+              <string name="video_count">%1$d videos</string>
+              <string name="private_title">Private</string>
+              <string name="set_pin">Set a new PIN</string>
+              <string name="enter_pin">Enter PIN</string>
+              <string name="pin_digits">4+ digits</string>
+              <string name="pin_short">PIN needs 4 or more digits</string>
+              <string name="wrong_pin">Wrong PIN</string>
+              <string name="hide">Hide in Private folder</string>
+              <string name="unhide">Unhide</string>
+              <string name="cancel">Cancel</string>
+              <string name="equalizer">Equalizer</string>
+              <string name="sleep">Sleep timer</string>
+              <string name="presets">Presets</string>
+              <string name="off">Off</string>
+              <string name="subtitle">Subtitle</string>
+              <string name="floating">Floating</string>
+              <string name="allow">Please allow access</string>
               <string name="no_videos">No videos found</string>
               <string name="play_error">This video could not be played</string>
           </resources>
@@ -91,8 +113,29 @@ jobs:
           cat > src/main/res/values-hi/strings.xml <<'END_OF_FILE'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <string name="app_name">CRK Player</string>
-              <string name="allow">वीडियो देखने की अनुमति दें</string>
+              <string name="search">खोजें</string>
+              <string name="videos">वीडियो</string>
+              <string name="folders">फ़ोल्डर</string>
+              <string name="music">संगीत</string>
+              <string name="about">जानकारी</string>
+              <string name="language">भाषा</string>
+              <string name="video_count">%1$d वीडियो</string>
+              <string name="private_title">निजी</string>
+              <string name="set_pin">नया PIN बनाएँ</string>
+              <string name="enter_pin">PIN डालें</string>
+              <string name="pin_digits">4+ अंक</string>
+              <string name="pin_short">PIN में कम से कम 4 अंक हों</string>
+              <string name="wrong_pin">गलत PIN</string>
+              <string name="hide">निजी फ़ोल्डर में छिपाएँ</string>
+              <string name="unhide">वापस दिखाएँ</string>
+              <string name="cancel">रद्द करें</string>
+              <string name="equalizer">इक्वलाइज़र</string>
+              <string name="sleep">स्लीप टाइमर</string>
+              <string name="presets">प्रीसेट</string>
+              <string name="off">बंद</string>
+              <string name="subtitle">सबटाइटल</string>
+              <string name="floating">फ़्लोटिंग</string>
+              <string name="allow">कृपया अनुमति दें</string>
               <string name="no_videos">कोई वीडियो नहीं मिला</string>
               <string name="play_error">यह वीडियो नहीं चल पाया</string>
           </resources>
@@ -104,6 +147,7 @@ jobs:
           import android.Manifest
           import android.app.Activity
           import android.app.AlertDialog
+          import android.content.Context
           import android.text.InputType
           import java.security.MessageDigest
           import android.graphics.Color
@@ -167,6 +211,10 @@ jobs:
                   if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
                   else Manifest.permission.READ_EXTERNAL_STORAGE
 
+              override fun attachBaseContext(base: Context) {
+                  super.attachBaseContext(Lang.wrap(base))
+              }
+
               private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
               private fun round(color: Int, radius: Int) = GradientDrawable().apply {
@@ -222,7 +270,7 @@ jobs:
                   page.addView(line, LinearLayout.LayoutParams(-1, dp(3)))
 
                   search = EditText(this)
-                  search.hint = "Search"
+                  search.hint = getString(R.string.search)
                   search.setSingleLine()
                   search.setTextColor(Color.WHITE)
                   search.setHintTextColor(grey)
@@ -264,7 +312,8 @@ jobs:
 
                   val bottom = LinearLayout(this)
                   bottom.setBackgroundColor(card)
-                  listOf("\u25B6\nVideos", "\uD83D\uDCC1\nFolders", "\u266B\nMusic", "\u2139\nAbout").forEachIndexed { index, name ->
+                  listOf("\u25B6\n" + getString(R.string.videos), "\uD83D\uDCC1\n" + getString(R.string.folders),
+                      "\u266B\n" + getString(R.string.music), "\u2139\n" + getString(R.string.about)).forEachIndexed { index, name ->
                       val item = button(name) {
                           if (index == 3) showAbout() else {
                               secret = false
@@ -334,16 +383,16 @@ jobs:
                   val saved = store.getString("pin", null)
                   val input = EditText(this)
                   input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                  input.hint = "4+ digits"
+                  input.hint = getString(R.string.pin_digits)
                   AlertDialog.Builder(this)
-                      .setTitle(if (saved == null) "Set a new PIN" else "Enter PIN")
+                      .setTitle(if (saved == null) R.string.set_pin else R.string.enter_pin)
                       .setView(input)
                       .setPositiveButton("OK") { _, _ ->
                           val pin = input.text.toString()
                           if (saved == null && pin.length < 4) {
-                              Toast.makeText(this, "PIN needs 4 or more digits", Toast.LENGTH_SHORT).show()
+                              Toast.makeText(this, R.string.pin_short, Toast.LENGTH_SHORT).show()
                           } else if (saved != null && saved != hash(pin)) {
-                              Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                              Toast.makeText(this, R.string.wrong_pin, Toast.LENGTH_SHORT).show()
                           } else {
                               if (saved == null) store.edit().putString("pin", hash(pin)).apply()
                               secret = true
@@ -353,12 +402,12 @@ jobs:
                               showList()
                           }
                       }
-                      .setNegativeButton("Cancel", null)
+                      .setNegativeButton(R.string.cancel, null)
                       .show()
               }
 
               private fun askHide(video: Video) {
-                  val action = if (secret) "Unhide" else "Hide in Private folder"
+                  val action = getString(if (secret) R.string.unhide else R.string.hide)
                   AlertDialog.Builder(this)
                       .setTitle(video.name)
                       .setItems(arrayOf(action)) { _, _ -> setHidden(video, !secret) }
@@ -375,7 +424,7 @@ jobs:
 
               private fun soundMenu() {
                   AlertDialog.Builder(this)
-                      .setItems(arrayOf("Equalizer", "Sleep timer")) { _, which ->
+                      .setItems(arrayOf(getString(R.string.equalizer), getString(R.string.sleep))) { _, which ->
                           if (which == 1) Sound.sleep(this)
                           else MusicService.active?.let { Sound.equalizer(this, it) }
                       }
@@ -408,6 +457,7 @@ jobs:
                           "libVLC source: https://code.videolan.org/videolan/libvlcjni\n\n" +
                           "App source: https://github.com/vikasgurjar7253-star/CRK-Palyer")
                       .setPositiveButton("OK", null)
+                      .setNeutralButton(R.string.language) { _, _ -> Lang.choose(this) }
                       .show()
               }
 
@@ -471,7 +521,7 @@ jobs:
                   val ids = hidden()
                   val visible = videos.filter { ids.contains(it.id.toString()) == secret }
                   grid.onItemLongClickListener = null
-                  heading.text = if (secret) "Private" else if (folder == null) "CRK Player"
+                  heading.text = if (secret) getString(R.string.private_title) else if (folder == null) "CRK Player"
                       else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
                   tabs.forEachIndexed { index, item -> item.setTextColor(if (index == tab) blue else grey) }
 
@@ -487,7 +537,7 @@ jobs:
                   } else if (folderView) {
                       val folders = visible.groupBy { it.folderId }.values
                           .filter { it[0].folder.contains(query, true) }
-                      grid.adapter = Cards(folders.map { it[0].folder }, folders.map { "" + it.size + " videos" },
+                      grid.adapter = Cards(folders.map { it[0].folder }, folders.map { getString(R.string.video_count, it.size) },
                           folders.map { it[0] })
                       grid.setOnItemClickListener { _, _, position, _ ->
                           openFolder = folders[position][0].folderId
@@ -593,6 +643,7 @@ jobs:
           import android.app.Activity
           import android.app.AlertDialog
           import android.app.PictureInPictureParams
+          import android.content.Context
           import android.content.Intent
           import android.net.Uri
           import android.os.Build
@@ -669,6 +720,10 @@ jobs:
                   }
               }
 
+              override fun attachBaseContext(base: Context) {
+                  super.attachBaseContext(Lang.wrap(base))
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -720,8 +775,8 @@ jobs:
                   controls.addView(buttons)
                   val extra = LinearLayout(this)
                   extra.gravity = Gravity.CENTER
-                  addButton(extra, "CC / Subtitle") { pickSubtitle() }
-                  if (Build.VERSION.SDK_INT >= 26) addButton(extra, "\u29C9 Floating") { floating() }
+                  addButton(extra, "CC " + getString(R.string.subtitle)) { pickSubtitle() }
+                  if (Build.VERSION.SDK_INT >= 26) addButton(extra, "\u29C9 " + getString(R.string.floating)) { floating() }
                   addButton(extra, "\uD83C\uDF9A EQ") { Sound.equalizer(this, player) }
                   addButton(extra, "\u23F2 Sleep") { Sound.sleep(this) }
                   controls.addView(extra)
@@ -744,6 +799,7 @@ jobs:
                   root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
                   root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                   root.addView(unlock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                  root.layoutDirection = View.LAYOUT_DIRECTION_LTR
                   setContentView(root)
 
                   player.setEventListener(MediaPlayer.EventListener { event ->
@@ -1065,6 +1121,10 @@ jobs:
 
               override fun onBind(intent: Intent?): IBinder? = null
 
+              override fun attachBaseContext(base: Context) {
+                  super.attachBaseContext(Lang.wrap(base))
+              }
+
               override fun onCreate() {
                   super.onCreate()
                   audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1254,21 +1314,21 @@ jobs:
                   val scroll = ScrollView(activity)
                   scroll.addView(box)
                   AlertDialog.Builder(activity, theme)
-                      .setTitle("Equalizer")
+                      .setTitle(R.string.equalizer)
                       .setView(scroll)
                       .setPositiveButton("OK", null)
-                      .setNegativeButton("Off") { _, _ ->
+                      .setNegativeButton(R.string.off) { _, _ ->
                           store(activity).edit().clear().apply()
                           apply(activity, player)
                       }
-                      .setNeutralButton("Presets") { _, _ -> presets(activity, player) }
+                      .setNeutralButton(R.string.presets) { _, _ -> presets(activity, player) }
                       .show()
               }
 
               private fun presets(activity: Activity, player: MediaPlayer) {
                   val names = Array(MediaPlayer.Equalizer.getPresetCount()) { MediaPlayer.Equalizer.getPresetName(it) }
                   AlertDialog.Builder(activity, theme)
-                      .setTitle("Presets")
+                      .setTitle(R.string.presets)
                       .setItems(names) { _, which ->
                           val chosen = MediaPlayer.Equalizer.createFromPreset(which)
                           val edit = store(activity).edit()
@@ -1288,9 +1348,9 @@ jobs:
 
               fun sleep(activity: Activity) {
                   val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
-                  val names = Array(minutes.size) { if (it == 0) "Off" else "" + minutes[it] + " min" }
+                  val names = Array(minutes.size) { if (it == 0) activity.getString(R.string.off) else "" + minutes[it] + " min" }
                   AlertDialog.Builder(activity, theme)
-                      .setTitle("Sleep timer")
+                      .setTitle(R.string.sleep)
                       .setItems(names) { _, which ->
                           pending?.let { handler.removeCallbacks(it) }
                           pending = null
@@ -1304,7 +1364,414 @@ jobs:
                               pending = task
                               handler.postDelayed(task, minutes[which] * 60000L)
                           }
-                          Toast.makeText(activity, "Sleep timer: " + names[which], Toast.LENGTH_SHORT).show()
+                          Toast.makeText(activity, activity.getString(R.string.sleep) + ": " + names[which], Toast.LENGTH_SHORT).show()
+                      }
+                      .show()
+              }
+          }
+          END_OF_FILE
+          mkdir -p src/main/res/values-bn
+          cat > src/main/res/values-bn/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">খুঁজুন</string>
+              <string name="videos">ভিডিও</string>
+              <string name="folders">ফোল্ডার</string>
+              <string name="music">সঙ্গীত</string>
+              <string name="about">তথ্য</string>
+              <string name="language">ভাষা</string>
+              <string name="video_count">%1$dটি ভিডিও</string>
+              <string name="private_title">ব্যক্তিগত</string>
+              <string name="set_pin">নতুন PIN সেট করুন</string>
+              <string name="enter_pin">PIN লিখুন</string>
+              <string name="pin_digits">4+ সংখ্যা</string>
+              <string name="pin_short">PIN-এ অন্তত 4টি সংখ্যা লাগবে</string>
+              <string name="wrong_pin">ভুল PIN</string>
+              <string name="hide">ব্যক্তিগত ফোল্ডারে লুকান</string>
+              <string name="unhide">আবার দেখান</string>
+              <string name="cancel">বাতিল</string>
+              <string name="equalizer">ইকুয়ালাইজার</string>
+              <string name="sleep">স্লিপ টাইমার</string>
+              <string name="presets">প্রিসেট</string>
+              <string name="off">বন্ধ</string>
+              <string name="subtitle">সাবটাইটেল</string>
+              <string name="floating">ভাসমান</string>
+              <string name="allow">অনুগ্রহ করে অনুমতি দিন</string>
+              <string name="no_videos">কোনো ভিডিও পাওয়া যায়নি</string>
+              <string name="play_error">এই ভিডিওটি চালানো যায়নি</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-mr
+          cat > src/main/res/values-mr/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">शोधा</string>
+              <string name="videos">व्हिडिओ</string>
+              <string name="folders">फोल्डर</string>
+              <string name="music">संगीत</string>
+              <string name="about">माहिती</string>
+              <string name="language">भाषा</string>
+              <string name="video_count">%1$d व्हिडिओ</string>
+              <string name="private_title">खाजगी</string>
+              <string name="set_pin">नवीन PIN तयार करा</string>
+              <string name="enter_pin">PIN टाका</string>
+              <string name="pin_digits">4+ अंक</string>
+              <string name="pin_short">PIN मध्ये किमान 4 अंक हवेत</string>
+              <string name="wrong_pin">चुकीचा PIN</string>
+              <string name="hide">खाजगी फोल्डरमध्ये लपवा</string>
+              <string name="unhide">पुन्हा दाखवा</string>
+              <string name="cancel">रद्द करा</string>
+              <string name="equalizer">इक्वलायझर</string>
+              <string name="sleep">स्लीप टायमर</string>
+              <string name="presets">प्रीसेट</string>
+              <string name="off">बंद</string>
+              <string name="subtitle">सबटायटल</string>
+              <string name="floating">फ्लोटिंग</string>
+              <string name="allow">कृपया परवानगी द्या</string>
+              <string name="no_videos">व्हिडिओ सापडले नाहीत</string>
+              <string name="play_error">हा व्हिडिओ चालू शकला नाही</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-ta
+          cat > src/main/res/values-ta/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">தேடு</string>
+              <string name="videos">வீடியோக்கள்</string>
+              <string name="folders">கோப்புறைகள்</string>
+              <string name="music">இசை</string>
+              <string name="about">பற்றி</string>
+              <string name="language">மொழி</string>
+              <string name="video_count">%1$d வீடியோக்கள்</string>
+              <string name="private_title">தனிப்பட்டவை</string>
+              <string name="set_pin">புதிய PIN அமைக்கவும்</string>
+              <string name="enter_pin">PIN உள்ளிடவும்</string>
+              <string name="pin_digits">4+ இலக்கங்கள்</string>
+              <string name="pin_short">PIN-க்கு குறைந்தது 4 இலக்கங்கள் தேவை</string>
+              <string name="wrong_pin">தவறான PIN</string>
+              <string name="hide">தனிப்பட்ட கோப்புறையில் மறை</string>
+              <string name="unhide">மீண்டும் காட்டு</string>
+              <string name="cancel">ரத்து</string>
+              <string name="equalizer">ஈக்வலைசர்</string>
+              <string name="sleep">ஸ்லீப் டைமர்</string>
+              <string name="presets">முன்னமைவுகள்</string>
+              <string name="off">ஆஃப்</string>
+              <string name="subtitle">வசனம்</string>
+              <string name="floating">மிதக்கும் சாளரம்</string>
+              <string name="allow">அனுமதி வழங்கவும்</string>
+              <string name="no_videos">வீடியோக்கள் இல்லை</string>
+              <string name="play_error">இந்த வீடியோவை இயக்க முடியவில்லை</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-te
+          cat > src/main/res/values-te/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">వెతకండి</string>
+              <string name="videos">వీడియోలు</string>
+              <string name="folders">ఫోల్డర్లు</string>
+              <string name="music">సంగీతం</string>
+              <string name="about">గురించి</string>
+              <string name="language">భాష</string>
+              <string name="video_count">%1$d వీడియోలు</string>
+              <string name="private_title">ప్రైవేట్</string>
+              <string name="set_pin">కొత్త PIN సెట్ చేయండి</string>
+              <string name="enter_pin">PIN నమోదు చేయండి</string>
+              <string name="pin_digits">4+ అంకెలు</string>
+              <string name="pin_short">PINకు కనీసం 4 అంకెలు కావాలి</string>
+              <string name="wrong_pin">తప్పు PIN</string>
+              <string name="hide">ప్రైవేట్ ఫోల్డర్‌లో దాచండి</string>
+              <string name="unhide">తిరిగి చూపండి</string>
+              <string name="cancel">రద్దు</string>
+              <string name="equalizer">ఈక్వలైజర్</string>
+              <string name="sleep">స్లీప్ టైమర్</string>
+              <string name="presets">ప్రీసెట్‌లు</string>
+              <string name="off">ఆఫ్</string>
+              <string name="subtitle">ఉపశీర్షిక</string>
+              <string name="floating">ఫ్లోటింగ్</string>
+              <string name="allow">దయచేసి అనుమతి ఇవ్వండి</string>
+              <string name="no_videos">వీడియోలు కనబడలేదు</string>
+              <string name="play_error">ఈ వీడియో ప్లే కాలేదు</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-gu
+          cat > src/main/res/values-gu/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">શોધો</string>
+              <string name="videos">વિડિઓ</string>
+              <string name="folders">ફોલ્ડર</string>
+              <string name="music">સંગીત</string>
+              <string name="about">વિશે</string>
+              <string name="language">ભાષા</string>
+              <string name="video_count">%1$d વિડિઓ</string>
+              <string name="private_title">ખાનગી</string>
+              <string name="set_pin">નવો PIN બનાવો</string>
+              <string name="enter_pin">PIN દાખલ કરો</string>
+              <string name="pin_digits">4+ અંક</string>
+              <string name="pin_short">PINમાં ઓછામાં ઓછા 4 અંક જોઈએ</string>
+              <string name="wrong_pin">ખોટો PIN</string>
+              <string name="hide">ખાનગી ફોલ્ડરમાં છુપાવો</string>
+              <string name="unhide">ફરી બતાવો</string>
+              <string name="cancel">રદ કરો</string>
+              <string name="equalizer">ઇક્વલાઇઝર</string>
+              <string name="sleep">સ્લીપ ટાઇમર</string>
+              <string name="presets">પ્રીસેટ</string>
+              <string name="off">બંધ</string>
+              <string name="subtitle">સબટાઇટલ</string>
+              <string name="floating">ફ્લોટિંગ</string>
+              <string name="allow">કૃપા કરીને પરવાનગી આપો</string>
+              <string name="no_videos">કોઈ વિડિઓ મળ્યો નથી</string>
+              <string name="play_error">આ વિડિઓ ચાલી શક્યો નહીં</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-kn
+          cat > src/main/res/values-kn/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">ಹುಡುಕಿ</string>
+              <string name="videos">ವೀಡಿಯೊಗಳು</string>
+              <string name="folders">ಫೋಲ್ಡರ್‌ಗಳು</string>
+              <string name="music">ಸಂಗೀತ</string>
+              <string name="about">ಕುರಿತು</string>
+              <string name="language">ಭಾಷೆ</string>
+              <string name="video_count">%1$d ವೀಡಿಯೊಗಳು</string>
+              <string name="private_title">ಖಾಸಗಿ</string>
+              <string name="set_pin">ಹೊಸ PIN ರಚಿಸಿ</string>
+              <string name="enter_pin">PIN ನಮೂದಿಸಿ</string>
+              <string name="pin_digits">4+ ಅಂಕಿಗಳು</string>
+              <string name="pin_short">PINಗೆ ಕನಿಷ್ಠ 4 ಅಂಕಿಗಳು ಬೇಕು</string>
+              <string name="wrong_pin">ತಪ್ಪು PIN</string>
+              <string name="hide">ಖಾಸಗಿ ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಮರೆಮಾಡಿ</string>
+              <string name="unhide">ಮತ್ತೆ ತೋರಿಸಿ</string>
+              <string name="cancel">ರದ್ದುಮಾಡಿ</string>
+              <string name="equalizer">ಈಕ್ವಲೈಜರ್</string>
+              <string name="sleep">ಸ್ಲೀಪ್ ಟೈಮರ್</string>
+              <string name="presets">ಪ್ರಿಸೆಟ್‌ಗಳು</string>
+              <string name="off">ಆಫ್</string>
+              <string name="subtitle">ಉಪಶೀರ್ಷಿಕೆ</string>
+              <string name="floating">ಫ್ಲೋಟಿಂಗ್</string>
+              <string name="allow">ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ</string>
+              <string name="no_videos">ವೀಡಿಯೊಗಳು ಸಿಗಲಿಲ್ಲ</string>
+              <string name="play_error">ಈ ವೀಡಿಯೊ ಪ್ಲೇ ಆಗಲಿಲ್ಲ</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-ml
+          cat > src/main/res/values-ml/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">തിരയുക</string>
+              <string name="videos">വീഡിയോകൾ</string>
+              <string name="folders">ഫോൾഡറുകൾ</string>
+              <string name="music">സംഗീതം</string>
+              <string name="about">വിവരം</string>
+              <string name="language">ഭാഷ</string>
+              <string name="video_count">%1$d വീഡിയോകൾ</string>
+              <string name="private_title">സ്വകാര്യം</string>
+              <string name="set_pin">പുതിയ PIN സജ്ജമാക്കുക</string>
+              <string name="enter_pin">PIN നൽകുക</string>
+              <string name="pin_digits">4+ അക്കങ്ങൾ</string>
+              <string name="pin_short">PIN-ന് കുറഞ്ഞത് 4 അക്കങ്ങൾ വേണം</string>
+              <string name="wrong_pin">തെറ്റായ PIN</string>
+              <string name="hide">സ്വകാര്യ ഫോൾഡറിൽ ഒളിപ്പിക്കുക</string>
+              <string name="unhide">വീണ്ടും കാണിക്കുക</string>
+              <string name="cancel">റദ്ദാക്കുക</string>
+              <string name="equalizer">ഇക്വലൈസർ</string>
+              <string name="sleep">സ്ലീപ്പ് ടൈമർ</string>
+              <string name="presets">പ്രീസെറ്റുകൾ</string>
+              <string name="off">ഓഫ്</string>
+              <string name="subtitle">സബ്ടൈറ്റിൽ</string>
+              <string name="floating">ഫ്ലോട്ടിംഗ്</string>
+              <string name="allow">ദയവായി അനുമതി നൽകുക</string>
+              <string name="no_videos">വീഡിയോകളൊന്നും കണ്ടെത്തിയില്ല</string>
+              <string name="play_error">ഈ വീഡിയോ പ്ലേ ചെയ്യാനായില്ല</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-pa
+          cat > src/main/res/values-pa/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">ਖੋਜੋ</string>
+              <string name="videos">ਵੀਡੀਓ</string>
+              <string name="folders">ਫੋਲਡਰ</string>
+              <string name="music">ਸੰਗੀਤ</string>
+              <string name="about">ਜਾਣਕਾਰੀ</string>
+              <string name="language">ਭਾਸ਼ਾ</string>
+              <string name="video_count">%1$d ਵੀਡੀਓ</string>
+              <string name="private_title">ਨਿੱਜੀ</string>
+              <string name="set_pin">ਨਵਾਂ PIN ਬਣਾਓ</string>
+              <string name="enter_pin">PIN ਪਾਓ</string>
+              <string name="pin_digits">4+ ਅੰਕ</string>
+              <string name="pin_short">PIN ਵਿੱਚ ਘੱਟੋ-ਘੱਟ 4 ਅੰਕ ਹੋਣ</string>
+              <string name="wrong_pin">ਗਲਤ PIN</string>
+              <string name="hide">ਨਿੱਜੀ ਫੋਲਡਰ ਵਿੱਚ ਲੁਕਾਓ</string>
+              <string name="unhide">ਮੁੜ ਦਿਖਾਓ</string>
+              <string name="cancel">ਰੱਦ ਕਰੋ</string>
+              <string name="equalizer">ਇਕੁਅਲਾਈਜ਼ਰ</string>
+              <string name="sleep">ਸਲੀਪ ਟਾਈਮਰ</string>
+              <string name="presets">ਪ੍ਰੀਸੈੱਟ</string>
+              <string name="off">ਬੰਦ</string>
+              <string name="subtitle">ਸਬਟਾਈਟਲ</string>
+              <string name="floating">ਫਲੋਟਿੰਗ</string>
+              <string name="allow">ਕਿਰਪਾ ਕਰਕੇ ਇਜਾਜ਼ਤ ਦਿਓ</string>
+              <string name="no_videos">ਕੋਈ ਵੀਡੀਓ ਨਹੀਂ ਮਿਲੀ</string>
+              <string name="play_error">ਇਹ ਵੀਡੀਓ ਨਹੀਂ ਚੱਲ ਸਕੀ</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-es
+          cat > src/main/res/values-es/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">Buscar</string>
+              <string name="videos">Videos</string>
+              <string name="folders">Carpetas</string>
+              <string name="music">Música</string>
+              <string name="about">Acerca de</string>
+              <string name="language">Idioma</string>
+              <string name="video_count">%1$d videos</string>
+              <string name="private_title">Privado</string>
+              <string name="set_pin">Crea un PIN</string>
+              <string name="enter_pin">Ingresa el PIN</string>
+              <string name="pin_digits">4+ dígitos</string>
+              <string name="pin_short">El PIN necesita 4 dígitos o más</string>
+              <string name="wrong_pin">PIN incorrecto</string>
+              <string name="hide">Ocultar en carpeta privada</string>
+              <string name="unhide">Mostrar de nuevo</string>
+              <string name="cancel">Cancelar</string>
+              <string name="equalizer">Ecualizador</string>
+              <string name="sleep">Temporizador</string>
+              <string name="presets">Ajustes</string>
+              <string name="off">Apagado</string>
+              <string name="subtitle">Subtítulos</string>
+              <string name="floating">Flotante</string>
+              <string name="allow">Permite el acceso</string>
+              <string name="no_videos">No hay videos</string>
+              <string name="play_error">No se pudo reproducir el video</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-ar
+          cat > src/main/res/values-ar/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">بحث</string>
+              <string name="videos">الفيديوهات</string>
+              <string name="folders">المجلدات</string>
+              <string name="music">الموسيقى</string>
+              <string name="about">حول</string>
+              <string name="language">اللغة</string>
+              <string name="video_count">%1$d فيديو</string>
+              <string name="private_title">خاص</string>
+              <string name="set_pin">أنشئ رمز PIN</string>
+              <string name="enter_pin">أدخل رمز PIN</string>
+              <string name="pin_digits">4 أرقام أو أكثر</string>
+              <string name="pin_short">يجب أن يتكون الرمز من 4 أرقام على الأقل</string>
+              <string name="wrong_pin">رمز خاطئ</string>
+              <string name="hide">إخفاء في المجلد الخاص</string>
+              <string name="unhide">إظهار</string>
+              <string name="cancel">إلغاء</string>
+              <string name="equalizer">معادل الصوت</string>
+              <string name="sleep">مؤقت النوم</string>
+              <string name="presets">إعدادات جاهزة</string>
+              <string name="off">إيقاف</string>
+              <string name="subtitle">الترجمة</string>
+              <string name="floating">نافذة عائمة</string>
+              <string name="allow">يرجى السماح بالوصول</string>
+              <string name="no_videos">لا توجد فيديوهات</string>
+              <string name="play_error">تعذر تشغيل هذا الفيديو</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-in
+          cat > src/main/res/values-in/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">Cari</string>
+              <string name="videos">Video</string>
+              <string name="folders">Folder</string>
+              <string name="music">Musik</string>
+              <string name="about">Tentang</string>
+              <string name="language">Bahasa</string>
+              <string name="video_count">%1$d video</string>
+              <string name="private_title">Pribadi</string>
+              <string name="set_pin">Buat PIN baru</string>
+              <string name="enter_pin">Masukkan PIN</string>
+              <string name="pin_digits">4+ angka</string>
+              <string name="pin_short">PIN harus 4 angka atau lebih</string>
+              <string name="wrong_pin">PIN salah</string>
+              <string name="hide">Sembunyikan di folder pribadi</string>
+              <string name="unhide">Tampilkan lagi</string>
+              <string name="cancel">Batal</string>
+              <string name="equalizer">Ekualiser</string>
+              <string name="sleep">Timer tidur</string>
+              <string name="presets">Preset</string>
+              <string name="off">Mati</string>
+              <string name="subtitle">Subtitel</string>
+              <string name="floating">Mengambang</string>
+              <string name="allow">Harap izinkan akses</string>
+              <string name="no_videos">Tidak ada video</string>
+              <string name="play_error">Video ini tidak dapat diputar</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/res/values-pt
+          cat > src/main/res/values-pt/strings.xml <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="search">Pesquisar</string>
+              <string name="videos">Vídeos</string>
+              <string name="folders">Pastas</string>
+              <string name="music">Música</string>
+              <string name="about">Sobre</string>
+              <string name="language">Idioma</string>
+              <string name="video_count">%1$d vídeos</string>
+              <string name="private_title">Privado</string>
+              <string name="set_pin">Crie um PIN</string>
+              <string name="enter_pin">Digite o PIN</string>
+              <string name="pin_digits">4+ dígitos</string>
+              <string name="pin_short">O PIN precisa de 4 dígitos ou mais</string>
+              <string name="wrong_pin">PIN incorreto</string>
+              <string name="hide">Ocultar na pasta privada</string>
+              <string name="unhide">Mostrar novamente</string>
+              <string name="cancel">Cancelar</string>
+              <string name="equalizer">Equalizador</string>
+              <string name="sleep">Timer de sono</string>
+              <string name="presets">Predefinições</string>
+              <string name="off">Desligado</string>
+              <string name="subtitle">Legendas</string>
+              <string name="floating">Flutuante</string>
+              <string name="allow">Permita o acesso</string>
+              <string name="no_videos">Nenhum vídeo encontrado</string>
+              <string name="play_error">Não foi possível reproduzir o vídeo</string>
+          </resources>
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/Lang.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.content.Context
+          import android.content.res.Configuration
+          import java.util.Locale
+
+          object Lang {
+              private val codes = arrayOf("", "en", "hi", "bn", "mr", "ta", "te", "gu", "kn", "ml", "pa", "es", "ar", "in", "pt")
+              private val names = arrayOf("Auto", "English", "हिन्दी", "বাংলা", "मराठी", "தமிழ்", "తెలుగు", "ગુજરાતી",
+                  "ಕನ್ನಡ", "മലയാളം", "ਪੰਜਾਬੀ", "Español", "العربية", "Indonesia", "Português")
+
+              fun wrap(base: Context): Context {
+                  val code = base.getSharedPreferences("look", Context.MODE_PRIVATE).getString("lang", "") ?: ""
+                  if (code.isEmpty()) return base
+                  val config = Configuration(base.resources.configuration)
+                  config.setLocale(Locale(code))
+                  return base.createConfigurationContext(config)
+              }
+
+              fun choose(activity: Activity) {
+                  AlertDialog.Builder(activity)
+                      .setTitle(R.string.language)
+                      .setItems(names) { _, which ->
+                          activity.getSharedPreferences("look", Context.MODE_PRIVATE)
+                              .edit().putString("lang", codes[which]).apply()
+                          activity.recreate()
                       }
                       .show()
               }
