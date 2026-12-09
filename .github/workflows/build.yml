@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 10
-                  versionName "1.0"
+                  versionCode 11
+                  versionName "1.1"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -63,6 +63,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.INTERNET" />
               <application android:supportsRtl="true" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
@@ -107,6 +108,11 @@ jobs:
               <string name="allow">Please allow access</string>
               <string name="no_videos">No videos found</string>
               <string name="play_error">This video could not be played</string>
+              <string name="play_link">Play from link</string>
+              <string name="extract">Extract audio</string>
+              <string name="extracting">Extracting audio…</string>
+              <string name="saved">Saved in Music/CRK Player</string>
+              <string name="not_supported">Audio could not be extracted from this video</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-hi
@@ -138,6 +144,11 @@ jobs:
               <string name="allow">कृपया अनुमति दें</string>
               <string name="no_videos">कोई वीडियो नहीं मिला</string>
               <string name="play_error">यह वीडियो नहीं चल पाया</string>
+              <string name="play_link">लिंक से चलाएँ</string>
+              <string name="extract">ऑडियो निकालें</string>
+              <string name="extracting">ऑडियो निकाला जा रहा है…</string>
+              <string name="saved">Music/CRK Player में सेव हो गया</string>
+              <string name="not_supported">इस वीडियो से ऑडियो नहीं निकल पाया</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/java/com/crk/player
@@ -255,6 +266,7 @@ jobs:
                   heading.maxLines = 1
                   heading.ellipsize = TextUtils.TruncateAt.END
                   top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                  top.addView(button("\uD83D\uDD17") { askLink() })
                   top.addView(button("\uD83D\uDD12") { askPin() })
                   top.addView(button("\uD83D\uDD0D") { toggleSearch() })
                   viewButton = button("") {
@@ -407,10 +419,40 @@ jobs:
               }
 
               private fun askHide(video: Video) {
-                  val action = getString(if (secret) R.string.unhide else R.string.hide)
+                  val actions = mutableListOf(getString(if (secret) R.string.unhide else R.string.hide))
+                  if (Build.VERSION.SDK_INT >= 29) actions.add(getString(R.string.extract))
                   AlertDialog.Builder(this)
                       .setTitle(video.name)
-                      .setItems(arrayOf(action)) { _, _ -> setHidden(video, !secret) }
+                      .setItems(actions.toTypedArray()) { _, which ->
+                          if (which == 0) setHidden(video, !secret) else extract(video)
+                      }
+                      .show()
+              }
+
+              private fun extract(video: Video) {
+                  Toast.makeText(this, R.string.extracting, Toast.LENGTH_SHORT).show()
+                  Thread {
+                      val ok = Extract.audio(applicationContext, video.uri, video.name)
+                      runOnUiThread {
+                          Toast.makeText(this, if (ok) R.string.saved else R.string.not_supported, Toast.LENGTH_LONG).show()
+                      }
+                  }.start()
+              }
+
+              private fun askLink() {
+                  val input = EditText(this)
+                  input.hint = "https://"
+                  input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                  AlertDialog.Builder(this)
+                      .setTitle(R.string.play_link)
+                      .setView(input)
+                      .setPositiveButton("OK") { _, _ ->
+                          val link = Uri.parse(input.text.toString().trim())
+                          if (link.scheme?.lowercase() in listOf("http", "https", "rtsp")) {
+                              startActivity(Intent(this, PlayerActivity::class.java).setData(link))
+                          }
+                      }
+                      .setNegativeButton(R.string.cancel, null)
                       .show()
               }
 
@@ -1013,9 +1055,11 @@ jobs:
                   player.attachViews(video, null, true, false)
                   subtitleAdded = false
                   val uri = intent.data ?: return finish()
-                  file = contentResolver.openFileDescriptor(uri, "r")
-                  val descriptor = file?.fileDescriptor ?: return finish()
-                  val media = Media(vlc, descriptor)
+                  val media = if (uri.scheme == "content") {
+                      file = contentResolver.openFileDescriptor(uri, "r")
+                      val descriptor = file?.fileDescriptor ?: return finish()
+                      Media(vlc, descriptor)
+                  } else Media(vlc, uri)
                   media.setHWDecoderEnabled(true, false)
                   media.addOption(":start-time=" + position / 1000)
                   player.media = media
@@ -1073,6 +1117,9 @@ jobs:
           import android.content.Intent
           import android.content.IntentFilter
           import android.media.AudioManager
+          import android.media.MediaMetadata
+          import android.media.session.MediaSession
+          import android.media.session.PlaybackState
           import android.net.Uri
           import android.os.Build
           import android.os.Handler
@@ -1098,6 +1145,7 @@ jobs:
               private lateinit var vlc: LibVLC
               private lateinit var player: MediaPlayer
               private lateinit var audio: AudioManager
+              private lateinit var session: MediaSession
               private var file: ParcelFileDescriptor? = null
               private var resumeAfterFocus = false
               private var failures = 0
@@ -1130,6 +1178,15 @@ jobs:
                   audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                   vlc = LibVLC(this)
                   player = MediaPlayer(vlc)
+                  session = MediaSession(this, "CRKPlayer")
+                  session.setCallback(object : MediaSession.Callback() {
+                      override fun onPlay() { resume() }
+                      override fun onPause() { pause() }
+                      override fun onSkipToNext() { move(1) }
+                      override fun onSkipToPrevious() { move(-1) }
+                      override fun onStop() { stopSelf() }
+                  })
+                  session.isActive = true
                   active = player
                   player.setEventListener(MediaPlayer.EventListener { event ->
                       if (event.type == MediaPlayer.Event.Playing) {
@@ -1167,6 +1224,11 @@ jobs:
                   val song = songs.getOrNull(index) ?: return stopSelf()
                   now = song.name
                   playing = true
+                  report()
+                  session.setMetadata(MediaMetadata.Builder()
+                      .putString(MediaMetadata.METADATA_KEY_TITLE, song.name)
+                      .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist)
+                      .build())
                   startForeground(1, note())
                   audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
                   try {
@@ -1203,7 +1265,17 @@ jobs:
                   update()
               }
 
+              private fun report() {
+                  val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                      PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
+                      PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP
+                  val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+                  session.setPlaybackState(PlaybackState.Builder().setActions(actions)
+                      .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
+              }
+
               private fun update() {
+                  report()
                   getSystemService(NotificationManager::class.java).notify(1, note())
                   changed?.invoke()
               }
@@ -1230,7 +1302,8 @@ jobs:
                           "Play or pause", action("toggle", 2))
                       .addAction(android.R.drawable.ic_media_next, "Next", action("next", 3))
                       .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action("stop", 4))
-                      .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2))
+                      .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
+                          .setShowActionsInCompactView(0, 1, 2))
                       .build()
               }
 
@@ -1240,6 +1313,7 @@ jobs:
                   unregisterReceiver(unplugged)
                   audio.abandonAudioFocus(focus)
                   active = null
+                  session.release()
                   player.stop()
                   player.release()
                   vlc.release()
@@ -1399,6 +1473,11 @@ jobs:
               <string name="allow">অনুগ্রহ করে অনুমতি দিন</string>
               <string name="no_videos">কোনো ভিডিও পাওয়া যায়নি</string>
               <string name="play_error">এই ভিডিওটি চালানো যায়নি</string>
+              <string name="play_link">লিঙ্ক থেকে চালান</string>
+              <string name="extract">অডিও বের করুন</string>
+              <string name="extracting">অডিও বের করা হচ্ছে…</string>
+              <string name="saved">Music/CRK Player-এ সেভ হয়েছে</string>
+              <string name="not_supported">এই ভিডিও থেকে অডিও বের করা যায়নি</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-mr
@@ -1430,6 +1509,11 @@ jobs:
               <string name="allow">कृपया परवानगी द्या</string>
               <string name="no_videos">व्हिडिओ सापडले नाहीत</string>
               <string name="play_error">हा व्हिडिओ चालू शकला नाही</string>
+              <string name="play_link">लिंकवरून चालवा</string>
+              <string name="extract">ऑडिओ काढा</string>
+              <string name="extracting">ऑडिओ काढत आहे…</string>
+              <string name="saved">Music/CRK Player मध्ये सेव्ह झाले</string>
+              <string name="not_supported">या व्हिडिओमधून ऑडिओ काढता आला नाही</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-ta
@@ -1461,6 +1545,11 @@ jobs:
               <string name="allow">அனுமதி வழங்கவும்</string>
               <string name="no_videos">வீடியோக்கள் இல்லை</string>
               <string name="play_error">இந்த வீடியோவை இயக்க முடியவில்லை</string>
+              <string name="play_link">இணைப்பிலிருந்து இயக்கு</string>
+              <string name="extract">ஆடியோவைப் பிரி</string>
+              <string name="extracting">ஆடியோ பிரிக்கப்படுகிறது…</string>
+              <string name="saved">Music/CRK Player-இல் சேமிக்கப்பட்டது</string>
+              <string name="not_supported">இந்த வீடியோவிலிருந்து ஆடியோவைப் பிரிக்க முடியவில்லை</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-te
@@ -1492,6 +1581,11 @@ jobs:
               <string name="allow">దయచేసి అనుమతి ఇవ్వండి</string>
               <string name="no_videos">వీడియోలు కనబడలేదు</string>
               <string name="play_error">ఈ వీడియో ప్లే కాలేదు</string>
+              <string name="play_link">లింక్ నుండి ప్లే చేయండి</string>
+              <string name="extract">ఆడియో తీయండి</string>
+              <string name="extracting">ఆడియో తీస్తున్నాం…</string>
+              <string name="saved">Music/CRK Playerలో సేవ్ అయింది</string>
+              <string name="not_supported">ఈ వీడియో నుండి ఆడియో తీయలేకపోయాం</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-gu
@@ -1523,6 +1617,11 @@ jobs:
               <string name="allow">કૃપા કરીને પરવાનગી આપો</string>
               <string name="no_videos">કોઈ વિડિઓ મળ્યો નથી</string>
               <string name="play_error">આ વિડિઓ ચાલી શક્યો નહીં</string>
+              <string name="play_link">લિંકથી ચલાવો</string>
+              <string name="extract">ઑડિઓ કાઢો</string>
+              <string name="extracting">ઑડિઓ કાઢી રહ્યા છીએ…</string>
+              <string name="saved">Music/CRK Playerમાં સેવ થયું</string>
+              <string name="not_supported">આ વિડિઓમાંથી ઑડિઓ નીકળી શક્યો નહીં</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-kn
@@ -1554,6 +1653,11 @@ jobs:
               <string name="allow">ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ</string>
               <string name="no_videos">ವೀಡಿಯೊಗಳು ಸಿಗಲಿಲ್ಲ</string>
               <string name="play_error">ಈ ವೀಡಿಯೊ ಪ್ಲೇ ಆಗಲಿಲ್ಲ</string>
+              <string name="play_link">ಲಿಂಕ್‌ನಿಂದ ಪ್ಲೇ ಮಾಡಿ</string>
+              <string name="extract">ಆಡಿಯೊ ತೆಗೆಯಿರಿ</string>
+              <string name="extracting">ಆಡಿಯೊ ತೆಗೆಯಲಾಗುತ್ತಿದೆ…</string>
+              <string name="saved">Music/CRK Player ನಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ</string>
+              <string name="not_supported">ಈ ವೀಡಿಯೊದಿಂದ ಆಡಿಯೊ ತೆಗೆಯಲಾಗಲಿಲ್ಲ</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-ml
@@ -1585,6 +1689,11 @@ jobs:
               <string name="allow">ദയവായി അനുമതി നൽകുക</string>
               <string name="no_videos">വീഡിയോകളൊന്നും കണ്ടെത്തിയില്ല</string>
               <string name="play_error">ഈ വീഡിയോ പ്ലേ ചെയ്യാനായില്ല</string>
+              <string name="play_link">ലിങ്കിൽ നിന്ന് പ്ലേ ചെയ്യുക</string>
+              <string name="extract">ഓഡിയോ വേർതിരിക്കുക</string>
+              <string name="extracting">ഓഡിയോ വേർതിരിക്കുന്നു…</string>
+              <string name="saved">Music/CRK Player-ൽ സേവ് ചെയ്തു</string>
+              <string name="not_supported">ഈ വീഡിയോയിൽ നിന്ന് ഓഡിയോ വേർതിരിക്കാനായില്ല</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-pa
@@ -1616,6 +1725,11 @@ jobs:
               <string name="allow">ਕਿਰਪਾ ਕਰਕੇ ਇਜਾਜ਼ਤ ਦਿਓ</string>
               <string name="no_videos">ਕੋਈ ਵੀਡੀਓ ਨਹੀਂ ਮਿਲੀ</string>
               <string name="play_error">ਇਹ ਵੀਡੀਓ ਨਹੀਂ ਚੱਲ ਸਕੀ</string>
+              <string name="play_link">ਲਿੰਕ ਤੋਂ ਚਲਾਓ</string>
+              <string name="extract">ਆਡੀਓ ਕੱਢੋ</string>
+              <string name="extracting">ਆਡੀਓ ਕੱਢੀ ਜਾ ਰਹੀ ਹੈ…</string>
+              <string name="saved">Music/CRK Player ਵਿੱਚ ਸੇਵ ਹੋ ਗਈ</string>
+              <string name="not_supported">ਇਸ ਵੀਡੀਓ ਤੋਂ ਆਡੀਓ ਨਹੀਂ ਨਿਕਲ ਸਕੀ</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-es
@@ -1647,6 +1761,11 @@ jobs:
               <string name="allow">Permite el acceso</string>
               <string name="no_videos">No hay videos</string>
               <string name="play_error">No se pudo reproducir el video</string>
+              <string name="play_link">Reproducir desde enlace</string>
+              <string name="extract">Extraer audio</string>
+              <string name="extracting">Extrayendo audio…</string>
+              <string name="saved">Guardado en Music/CRK Player</string>
+              <string name="not_supported">No se pudo extraer el audio de este video</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-ar
@@ -1678,6 +1797,11 @@ jobs:
               <string name="allow">يرجى السماح بالوصول</string>
               <string name="no_videos">لا توجد فيديوهات</string>
               <string name="play_error">تعذر تشغيل هذا الفيديو</string>
+              <string name="play_link">تشغيل من رابط</string>
+              <string name="extract">استخراج الصوت</string>
+              <string name="extracting">جارٍ استخراج الصوت…</string>
+              <string name="saved">تم الحفظ في Music/CRK Player</string>
+              <string name="not_supported">تعذر استخراج الصوت من هذا الفيديو</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-in
@@ -1709,6 +1833,11 @@ jobs:
               <string name="allow">Harap izinkan akses</string>
               <string name="no_videos">Tidak ada video</string>
               <string name="play_error">Video ini tidak dapat diputar</string>
+              <string name="play_link">Putar dari tautan</string>
+              <string name="extract">Ekstrak audio</string>
+              <string name="extracting">Mengekstrak audio…</string>
+              <string name="saved">Disimpan di Music/CRK Player</string>
+              <string name="not_supported">Audio tidak dapat diekstrak dari video ini</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/res/values-pt
@@ -1740,6 +1869,11 @@ jobs:
               <string name="allow">Permita o acesso</string>
               <string name="no_videos">Nenhum vídeo encontrado</string>
               <string name="play_error">Não foi possível reproduzir o vídeo</string>
+              <string name="play_link">Reproduzir de um link</string>
+              <string name="extract">Extrair áudio</string>
+              <string name="extracting">Extraindo áudio…</string>
+              <string name="saved">Salvo em Music/CRK Player</string>
+              <string name="not_supported">Não foi possível extrair o áudio deste vídeo</string>
           </resources>
           END_OF_FILE
           mkdir -p src/main/java/com/crk/player
@@ -1777,14 +1911,59 @@ jobs:
               }
           }
           END_OF_FILE
-      - name: Add app icon
-        run: |
-          mkdir -p src/main/res/drawable-nodpi src/main/res/mipmap
-          cp icon.png src/main/res/drawable-nodpi/icon_image.png
-          cp icon.png src/main/res/mipmap/ic_launcher.png
-      - name: Build APK
-        run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v6
-        with:
-          name: CRK-Player-APK
-          path: build/outputs/apk/debug/*.apk
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/Extract.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.content.ContentValues
+          import android.content.Context
+          import android.media.MediaCodec
+          import android.media.MediaExtractor
+          import android.media.MediaFormat
+          import android.media.MediaMuxer
+          import android.net.Uri
+          import android.os.Build
+          import android.provider.MediaStore
+          import java.nio.ByteBuffer
+
+          // Copies the AAC audio track of a video into an m4a file without re-encoding.
+          object Extract {
+              fun audio(context: Context, video: Uri, name: String): Boolean {
+                  if (Build.VERSION.SDK_INT < 29) return false
+                  val resolver = context.contentResolver
+                  val extractor = MediaExtractor()
+                  var output: Uri? = null
+                  try {
+                      resolver.openFileDescriptor(video, "r")!!.use { extractor.setDataSource(it.fileDescriptor) }
+                      val track = (0 until extractor.trackCount).firstOrNull {
+                          extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
+                      } ?: return false
+                      val format = extractor.getTrackFormat(track)
+                      extractor.selectTrack(track)
+
+                      val values = ContentValues()
+                      values.put(MediaStore.MediaColumns.DISPLAY_NAME, name.substringBeforeLast('.') + ".m4a")
+                      values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
+                      values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/CRK Player")
+                      values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+                      val target = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                      output = target
+
+                      resolver.openFileDescriptor(target, "rw")!!.use { file ->
+                          val muxer = MediaMuxer(file.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                          try {
+                              val out = muxer.addTrack(format)
+                              muxer.start()
+                              val buffer = ByteBuffer.allocate(1 shl 20)
+                              val info = MediaCodec.BufferInfo()
+                              while (true) {
+                                  val size = extractor.readSampleData(buffer, 0)
+                                  if (size < 0) break
+                                  val key = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                                  info.set(0, size, extractor.sampleTime,
+                                      if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                                  muxer.writeSampleData(out, buffer, info)
+                                  extractor.advance()
+                              }
+                              muxer.stop()
+                         
