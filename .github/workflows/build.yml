@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 8
-                  versionName "0.8"
+                  versionCode 9
+                  versionName "0.9"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -104,6 +104,8 @@ jobs:
           import android.Manifest
           import android.app.Activity
           import android.app.AlertDialog
+          import android.text.InputType
+          import java.security.MessageDigest
           import android.graphics.Color
           import android.graphics.drawable.GradientDrawable
           import android.text.Editable
@@ -157,6 +159,8 @@ jobs:
               private var tab = 0
               private var asGrid = true
               private var query = ""
+              private var secret = false
+              private var playingSecret = false
               private val worker = Executors.newFixedThreadPool(2)
               private val cache = LruCache<Long, Bitmap>(80)
               private val permission =
@@ -203,6 +207,7 @@ jobs:
                   heading.maxLines = 1
                   heading.ellipsize = TextUtils.TruncateAt.END
                   top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                  top.addView(button("\uD83D\uDD12") { askPin() })
                   top.addView(button("\uD83D\uDD0D") { toggleSearch() })
                   viewButton = button("") {
                       asGrid = !asGrid
@@ -262,6 +267,7 @@ jobs:
                   listOf("\u25B6\nVideos", "\uD83D\uDCC1\nFolders", "\u266B\nMusic", "\u2139\nAbout").forEachIndexed { index, name ->
                       val item = button(name) {
                           if (index == 3) showAbout() else {
+                              secret = false
                               tab = index
                               openFolder = null
                               if (index == 2) openMusic()
@@ -310,6 +316,63 @@ jobs:
                   else startService(intent)
               }
 
+              private fun hidden(): Set<String> =
+                  getSharedPreferences("private", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet()
+
+              private fun setHidden(video: Video, hide: Boolean) {
+                  val ids = HashSet(hidden())
+                  if (hide) ids.add(video.id.toString()) else ids.remove(video.id.toString())
+                  getSharedPreferences("private", MODE_PRIVATE).edit().putStringSet("ids", ids).apply()
+                  showList()
+              }
+
+              private fun hash(pin: String) = MessageDigest.getInstance("SHA-256")
+                  .digest(pin.toByteArray()).joinToString("") { "%02x".format(it) }
+
+              private fun askPin() {
+                  val store = getSharedPreferences("private", MODE_PRIVATE)
+                  val saved = store.getString("pin", null)
+                  val input = EditText(this)
+                  input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                  input.hint = "4+ digits"
+                  AlertDialog.Builder(this)
+                      .setTitle(if (saved == null) "Set a new PIN" else "Enter PIN")
+                      .setView(input)
+                      .setPositiveButton("OK") { _, _ ->
+                          val pin = input.text.toString()
+                          if (saved == null && pin.length < 4) {
+                              Toast.makeText(this, "PIN needs 4 or more digits", Toast.LENGTH_SHORT).show()
+                          } else if (saved != null && saved != hash(pin)) {
+                              Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                          } else {
+                              if (saved == null) store.edit().putString("pin", hash(pin)).apply()
+                              secret = true
+                              tab = 0
+                              openFolder = null
+                              search.setText("")
+                              showList()
+                          }
+                      }
+                      .setNegativeButton("Cancel", null)
+                      .show()
+              }
+
+              private fun askHide(video: Video) {
+                  val action = if (secret) "Unhide" else "Hide in Private folder"
+                  AlertDialog.Builder(this)
+                      .setTitle(video.name)
+                      .setItems(arrayOf(action)) { _, _ -> setHidden(video, !secret) }
+                      .show()
+              }
+
+              override fun onStop() {
+                  super.onStop()
+                  if (secret && !playingSecret) {
+                      secret = false
+                      showList()
+                  }
+              }
+
               private fun soundMenu() {
                   AlertDialog.Builder(this)
                       .setItems(arrayOf("Equalizer", "Sleep timer")) { _, which ->
@@ -327,6 +390,7 @@ jobs:
 
               override fun onResume() {
                   super.onResume()
+                  playingSecret = false
                   MusicService.changed = { showMini() }
                   showMini()
               }
@@ -404,7 +468,10 @@ jobs:
                   val wide = resources.configuration.screenWidthDp
                   grid.numColumns = if (asGrid && tab != 2) maxOf(2, wide / 180) else 1
                   viewButton.text = if (asGrid) "\u2630" else "\u25A6"
-                  heading.text = if (folder == null) "CRK Player"
+                  val ids = hidden()
+                  val visible = videos.filter { ids.contains(it.id.toString()) == secret }
+                  grid.onItemLongClickListener = null
+                  heading.text = if (secret) "Private" else if (folder == null) "CRK Player"
                       else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
                   tabs.forEachIndexed { index, item -> item.setTextColor(if (index == tab) blue else grey) }
 
@@ -418,7 +485,7 @@ jobs:
                           music("play")
                       }
                   } else if (folderView) {
-                      val folders = videos.groupBy { it.folderId }.values
+                      val folders = visible.groupBy { it.folderId }.values
                           .filter { it[0].folder.contains(query, true) }
                       grid.adapter = Cards(folders.map { it[0].folder }, folders.map { "" + it.size + " videos" },
                           folders.map { it[0] })
@@ -428,10 +495,15 @@ jobs:
                           showList()
                       }
                   } else {
-                      val shown = videos.filter { (folder == null || it.folderId == folder) && it.name.contains(query, true) }
+                      val shown = visible.filter { (folder == null || it.folderId == folder) && it.name.contains(query, true) }
                       grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) }, shown)
                       grid.setOnItemClickListener { _, _, position, _ ->
+                          playingSecret = secret
                           startActivity(Intent(this, PlayerActivity::class.java).setData(shown[position].uri))
+                      }
+                      grid.setOnItemLongClickListener { _, _, position, _ ->
+                          askHide(shown[position])
+                          true
                       }
                   }
               }
@@ -498,7 +570,10 @@ jobs:
 
               @Deprecated("Deprecated in Java")
               override fun onBackPressed() {
-                  if (openFolder != null) {
+                  if (secret) {
+                      secret = false
+                      showList()
+                  } else if (openFolder != null) {
                       openFolder = null
                       search.setText("")
                       showList()
