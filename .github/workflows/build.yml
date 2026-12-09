@@ -1966,4 +1966,32 @@ jobs:
                                   extractor.advance()
                               }
                               muxer.stop()
-                         
+                          } finally {
+                              muxer.release()
+                          }
+                      }
+
+                      val done = ContentValues()
+                      done.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                      resolver.update(target, done, null, null)
+                      return true
+                  } catch (e: Exception) {
+                      output?.let { resolver.delete(it, null, null) }
+                      return false
+                  } finally {
+                      extractor.release()
+                  }
+              }
+          }
+          END_OF_FILE
+      - name: Add app icon
+        run: |
+          mkdir -p src/main/res/drawable-nodpi src/main/res/mipmap
+          cp icon.png src/main/res/drawable-nodpi/icon_image.png
+          cp icon.png src/main/res/mipmap/ic_launcher.png
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CRK-Player-APK
+          path: build/outputs/apk/debug/*.apk
