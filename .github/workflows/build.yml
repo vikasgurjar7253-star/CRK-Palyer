@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 4
-                  versionName "0.4"
+                  versionCode 6
+                  versionName "0.6"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -66,7 +66,7 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <activity android:name=".PlayerActivity" android:exported="false"
+                  <activity android:name=".PlayerActivity" android:supportsPictureInPicture="true" android:exported="false"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
               </application>
           </manifest>
@@ -97,6 +97,14 @@ jobs:
 
           import android.Manifest
           import android.app.Activity
+          import android.app.AlertDialog
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.text.Editable
+          import android.text.TextUtils
+          import android.text.TextWatcher
+          import android.widget.EditText
+          import android.widget.GridView
           import android.content.ContentUris
           import android.content.Intent
           import android.content.pm.PackageManager
@@ -113,34 +121,158 @@ jobs:
           import android.widget.BaseAdapter
           import android.widget.ImageView
           import android.widget.LinearLayout
-          import android.widget.ListView
           import android.widget.TextView
           import android.widget.Toast
           import java.util.concurrent.Executors
 
-          class Video(val id: Long, val uri: Uri, val name: String, val folderId: String, val folder: String)
+          class Video(val id: Long, val uri: Uri, val name: String, val folderId: String, val folder: String, val duration: Long)
 
           class MainActivity : Activity() {
-              private lateinit var list: ListView
+              private val dark = Color.parseColor("#0B0B22")
+              private val card = Color.parseColor("#17173A")
+              private val blue = Color.parseColor("#22D3EE")
+              private val pink = Color.parseColor("#E040FB")
+              private val grey = Color.parseColor("#9A9AC0")
+
+              private lateinit var grid: GridView
+              private lateinit var heading: TextView
+              private lateinit var search: EditText
+              private lateinit var viewButton: TextView
+              private val tabs = mutableListOf<TextView>()
               private var videos = listOf<Video>()
               private var openFolder: String? = null
+              private var tab = 0
+              private var asGrid = true
+              private var query = ""
               private val worker = Executors.newFixedThreadPool(2)
               private val cache = LruCache<Long, Bitmap>(80)
               private val permission =
                   if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
                   else Manifest.permission.READ_EXTERNAL_STORAGE
 
+              private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+              private fun round(color: Int, radius: Int) = GradientDrawable().apply {
+                  setColor(color)
+                  cornerRadius = dp(radius).toFloat()
+              }
+
+              private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
+                  text = value
+                  textSize = size
+                  setTextColor(color)
+              }
+
+              private fun button(value: String, action: () -> Unit) = text(value, 20f, Color.WHITE).apply {
+                  gravity = Gravity.CENTER
+                  setPadding(dp(12), dp(8), dp(12), dp(8))
+                  setOnClickListener { action() }
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  list = ListView(this)
-                  setContentView(list)
+                  window.statusBarColor = dark
+                  window.navigationBarColor = card
                   openFolder = savedInstanceState?.getString("folder")
+                  tab = savedInstanceState?.getInt("tab") ?: 0
+                  asGrid = getSharedPreferences("look", MODE_PRIVATE).getBoolean("grid", true)
+
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.fitsSystemWindows = true
+                  page.setBackgroundColor(dark)
+
+                  val top = LinearLayout(this)
+                  top.gravity = Gravity.CENTER_VERTICAL
+                  top.setPadding(dp(16), dp(10), dp(8), dp(10))
+                  heading = text("CRK Player", 22f, Color.WHITE)
+                  heading.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                  heading.maxLines = 1
+                  heading.ellipsize = TextUtils.TruncateAt.END
+                  top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                  top.addView(button("\uD83D\uDD0D") { toggleSearch() })
+                  viewButton = button("") {
+                      asGrid = !asGrid
+                      getSharedPreferences("look", MODE_PRIVATE).edit().putBoolean("grid", asGrid).apply()
+                      showList()
+                  }
+                  top.addView(viewButton)
+                  page.addView(top)
+
+                  val line = View(this)
+                  line.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(blue, pink))
+                  page.addView(line, LinearLayout.LayoutParams(-1, dp(3)))
+
+                  search = EditText(this)
+                  search.hint = "Search"
+                  search.setSingleLine()
+                  search.setTextColor(Color.WHITE)
+                  search.setHintTextColor(grey)
+                  search.background = round(card, 24)
+                  search.setPadding(dp(18), dp(10), dp(18), dp(10))
+                  search.visibility = View.GONE
+                  search.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                      override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                      override fun afterTextChanged(s: Editable?) {
+                          query = s.toString().trim()
+                          showList()
+                      }
+                  })
+                  page.addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
+
+                  grid = GridView(this)
+                  grid.horizontalSpacing = dp(10)
+                  grid.verticalSpacing = dp(10)
+                  grid.setPadding(dp(10), dp(10), dp(10), dp(10))
+                  grid.clipToPadding = false
+                  page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                  val bottom = LinearLayout(this)
+                  bottom.setBackgroundColor(card)
+                  listOf("\u25B6\nVideos", "\uD83D\uDCC1\nFolders", "\u2139\nAbout").forEachIndexed { index, name ->
+                      val item = button(name) {
+                          if (index == 2) showAbout() else {
+                              tab = index
+                              openFolder = null
+                              showList()
+                          }
+                      }
+                      item.textSize = 13f
+                      tabs.add(item)
+                      bottom.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+                  }
+                  page.addView(bottom)
+                  setContentView(page)
+
                   if (allowed()) loadVideos() else requestPermissions(arrayOf(permission), 1)
+              }
+
+              private fun showAbout() {
+                  AlertDialog.Builder(this)
+                      .setTitle("CRK Player")
+                      .setMessage("This app uses libVLC by VideoLAN, licensed under LGPL 2.1 or later.\n\n" +
+                          "License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n" +
+                          "libVLC source: https://code.videolan.org/videolan/libvlcjni\n\n" +
+                          "App source: https://github.com/vikasgurjar7253-star/CRK-Palyer")
+                      .setPositiveButton("OK", null)
+                      .show()
               }
 
               override fun onSaveInstanceState(out: Bundle) {
                   super.onSaveInstanceState(out)
                   out.putString("folder", openFolder)
+                  out.putInt("tab", tab)
+              }
+
+              private fun toggleSearch() {
+                  if (search.visibility == View.VISIBLE) {
+                      search.setText("")
+                      search.visibility = View.GONE
+                  } else {
+                      search.visibility = View.VISIBLE
+                      search.requestFocus()
+                  }
               }
 
               private fun allowed() = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -154,12 +286,12 @@ jobs:
               private fun loadVideos() {
                   val found = mutableListOf<Video>()
                   val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                  val columns = arrayOf("_id", "_display_name", "bucket_id", "bucket_display_name")
+                  val columns = arrayOf("_id", "_display_name", "bucket_id", "bucket_display_name", "duration")
                   contentResolver.query(base, columns, null, null, "date_added DESC")?.use { c ->
                       while (c.moveToNext()) {
                           val id = c.getLong(0)
                           found.add(Video(id, ContentUris.withAppendedId(base, id), c.getString(1) ?: "Video",
-                              c.getString(2) ?: "", c.getString(3) ?: "Storage"))
+                              c.getString(2) ?: "", c.getString(3) ?: "Storage", c.getLong(4)))
                       }
                   }
                   videos = found
@@ -167,44 +299,73 @@ jobs:
                   showList()
               }
 
+              private fun clock(ms: Long): String {
+                  val s = ms / 1000
+                  return if (s >= 3600) String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                  else String.format("%d:%02d", s / 60, s % 60)
+              }
+
               private fun showList() {
                   val folder = openFolder
-                  if (folder == null) {
-                      val folders = videos.groupBy { it.folderId }.values.toList()
-                      val titles = folders.map { "📁 " + it[0].folder + " (" + it.size + ")" }
-                      list.adapter = Rows(titles, folders.map { it[0] })
-                      list.setOnItemClickListener { _, _, position, _ ->
+                  val folderView = tab == 1 && folder == null
+                  val wide = resources.configuration.screenWidthDp
+                  grid.numColumns = if (asGrid) maxOf(2, wide / 180) else 1
+                  viewButton.text = if (asGrid) "\u2630" else "\u25A6"
+                  heading.text = if (folder == null) "CRK Player"
+                      else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
+                  tabs.forEachIndexed { index, item -> item.setTextColor(if (index == tab) blue else grey) }
+
+                  if (folderView) {
+                      val folders = videos.groupBy { it.folderId }.values
+                          .filter { it[0].folder.contains(query, true) }
+                      grid.adapter = Cards(folders.map { it[0].folder }, folders.map { "" + it.size + " videos" },
+                          folders.map { it[0] })
+                      grid.setOnItemClickListener { _, _, position, _ ->
                           openFolder = folders[position][0].folderId
+                          search.setText("")
                           showList()
                       }
                   } else {
-                      val inside = videos.filter { it.folderId == folder }
-                      list.adapter = Rows(inside.map { it.name }, inside)
-                      list.setOnItemClickListener { _, _, position, _ ->
-                          startActivity(Intent(this, PlayerActivity::class.java).setData(inside[position].uri))
+                      val shown = videos.filter { (folder == null || it.folderId == folder) && it.name.contains(query, true) }
+                      grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) }, shown)
+                      grid.setOnItemClickListener { _, _, position, _ ->
+                          startActivity(Intent(this, PlayerActivity::class.java).setData(shown[position].uri))
                       }
                   }
               }
 
-              inner class Rows(private val titles: List<String>, private val pictures: List<Video>) : BaseAdapter() {
-                  override fun getCount() = titles.size
-                  override fun getItem(position: Int): Any = titles[position]
+              inner class Cards(
+                  private val names: List<String>,
+                  private val details: List<String>,
+                  private val pictures: List<Video>
+              ) : BaseAdapter() {
+                  override fun getCount() = names.size
+                  override fun getItem(position: Int): Any = names[position]
                   override fun getItemId(position: Int) = position.toLong()
 
                   override fun getView(position: Int, old: View?, parent: ViewGroup): View {
-                      val row = (old as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
-                          gravity = Gravity.CENTER_VERTICAL
-                          setPadding(24, 16, 24, 16)
-                          val image = ImageView(context)
-                          image.scaleType = ImageView.ScaleType.CENTER_CROP
-                          addView(image, LinearLayout.LayoutParams(240, 135))
-                          val title = TextView(context)
-                          title.textSize = 16f
-                          title.setPadding(24, 0, 0, 0)
-                          addView(title)
-                      }
-                      val image = row.getChildAt(0) as ImageView
-                      (row.getChildAt(1) as TextView).text = titles[position]
+                      val box = LinearLayout(this@MainActivity)
+                      box.orientation = if (asGrid) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                      box.gravity = Gravity.CENTER_VERTICAL
+                      box.background = round(card, 14)
+                      box.setPadding(dp(8), dp(8), dp(8), dp(8))
+
+                      val image = ImageView(this@MainActivity)
+                      image.scaleType = ImageView.ScaleType.CENTER_CROP
+                      image.background = round(Color.parseColor("#26265A"), 10)
+                      image.clipToOutline = true
+                      box.addView(image, LinearLayout.LayoutParams(if (asGrid) -1 else dp(120), dp(if (asGrid) 100 else 70)))
+
+                      val words = LinearLayout(this@MainActivity)
+                      words.orientation = LinearLayout.VERTICAL
+                      words.setPadding(dp(if (asGrid) 2 else 12), dp(6), dp(2), 0)
+                      val name = text(names[position], 14f, Color.WHITE)
+                      name.setLines(2)
+                      name.ellipsize = TextUtils.TruncateAt.END
+                      words.addView(name)
+                      words.addView(text(details[position], 12f, blue))
+                      box.addView(words, LinearLayout.LayoutParams(-1, -2))
+
                       val video = pictures[position]
                       image.tag = video.id
                       val saved = cache.get(video.id)
@@ -214,7 +375,7 @@ jobs:
                           cache.put(video.id, picture)
                           runOnUiThread { if (image.tag == video.id) image.setImageBitmap(picture) }
                       }
-                      return row
+                      return box
                   }
               }
 
@@ -231,6 +392,7 @@ jobs:
               override fun onBackPressed() {
                   if (openFolder != null) {
                       openFolder = null
+                      search.setText("")
                       showList()
                   } else super.onBackPressed()
               }
@@ -247,9 +409,16 @@ jobs:
 
           import android.app.Activity
           import android.app.AlertDialog
+          import android.app.PictureInPictureParams
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import java.io.File
           import android.content.pm.ActivityInfo
           import android.content.res.Configuration
           import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.content.res.ColorStateList
           import android.media.AudioManager
           import android.os.Bundle
           import android.os.Handler
@@ -272,6 +441,9 @@ jobs:
           import kotlin.math.abs
 
           class PlayerActivity : Activity() {
+              companion object { private var current: PlayerActivity? = null }
+              private var subtitle: String? = null
+              private var subtitleAdded = false
               private lateinit var vlc: LibVLC
               private lateinit var player: MediaPlayer
               private lateinit var video: VLCVideoLayout
@@ -314,6 +486,9 @@ jobs:
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  current?.finish()
+                  current = this
+                  subtitle = savedInstanceState?.getString("subtitle")
                   audio = getSystemService(AUDIO_SERVICE) as AudioManager
                   position = getSharedPreferences("resume", MODE_PRIVATE).getLong(intent.data.toString(), 0L)
                   speed = savedInstanceState?.getFloat("speed") ?: 1.0f
@@ -327,6 +502,8 @@ jobs:
                   time = label()
                   seek = SeekBar(this)
                   seek.max = 1000
+                  seek.progressTintList = ColorStateList.valueOf(Color.parseColor("#E040FB"))
+                  seek.thumbTintList = ColorStateList.valueOf(Color.parseColor("#22D3EE"))
                   seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                       override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                           if (fromUser) player.setTime(player.length * value / 1000)
@@ -344,10 +521,10 @@ jobs:
                   addButton(buttons, "⟳") { rotate() }
 
                   speedButton = Button(this)
-                  speedButton.isAllCaps = false
+                  neon(speedButton)
                   speedButton.text = speedText(speed)
                   speedButton.setOnClickListener { chooseSpeed() }
-                  buttons.addView(speedButton, LinearLayout.LayoutParams(0, -2, 1f))
+                  buttons.addView(speedButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(6, 6, 6, 6) })
 
                   controls = LinearLayout(this)
                   controls.orientation = LinearLayout.VERTICAL
@@ -355,6 +532,11 @@ jobs:
                   controls.addView(time)
                   controls.addView(seek, LinearLayout.LayoutParams(-1, -2))
                   controls.addView(buttons)
+                  val extra = LinearLayout(this)
+                  extra.gravity = Gravity.CENTER
+                  addButton(extra, "CC / Subtitle") { pickSubtitle() }
+                  if (Build.VERSION.SDK_INT >= 26) addButton(extra, "\u29C9 Floating") { floating() }
+                  controls.addView(extra)
 
                   info = label()
                   info.textSize = 22f
@@ -363,6 +545,7 @@ jobs:
 
                   unlock = Button(this)
                   unlock.text = "🔓"
+                  neon(unlock)
                   unlock.visibility = View.GONE
                   unlock.setOnClickListener { setLocked(false) }
 
@@ -380,6 +563,7 @@ jobs:
                           Toast.makeText(this, R.string.play_error, Toast.LENGTH_LONG).show()
                       } else if (event.type == MediaPlayer.Event.Playing) {
                           player.setRate(speed)
+                          addSubtitle()
                       } else if (event.type == MediaPlayer.Event.EndReached) {
                           ended = true
                           finish()
@@ -394,16 +578,77 @@ jobs:
                   return t
               }
 
+              private fun neon(b: Button) {
+                  val shape = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                      intArrayOf(Color.argb(170, 30, 60, 160), Color.argb(170, 130, 30, 150)))
+                  shape.cornerRadius = 60f
+                  shape.setStroke(2, Color.parseColor("#22D3EE"))
+                  b.background = shape
+                  b.setTextColor(Color.WHITE)
+                  b.isAllCaps = false
+                  b.minWidth = 0
+                  b.minimumWidth = 0
+                  b.setPadding(8, 8, 8, 8)
+              }
+
               private fun addButton(row: LinearLayout, text: String, action: () -> Unit) {
                   val b = Button(this)
                   b.text = text
                   b.setOnClickListener { action() }
-                  row.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+                  neon(b)
+                  row.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(6, 6, 6, 6) })
               }
 
               private fun clock(ms: Long): String {
                   val s = ms / 1000
                   return String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+              }
+
+              private fun pickSubtitle() {
+                  val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                  pick.addCategory(Intent.CATEGORY_OPENABLE)
+                  pick.type = "*/*"
+                  startActivityForResult(pick, 2)
+              }
+
+              override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+                  super.onActivityResult(request, result, data)
+                  val uri = data?.data ?: return
+                  if (request != 2 || result != RESULT_OK) return
+                  try {
+                      val copy = File(cacheDir, "subtitle.srt")
+                      contentResolver.openInputStream(uri)?.use { input ->
+                          copy.outputStream().use { output -> input.copyTo(output) }
+                      }
+                      subtitle = copy.absolutePath
+                      subtitleAdded = false
+                      if (player.isPlaying) addSubtitle()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, e.message ?: "Error", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun addSubtitle() {
+                  val path = subtitle ?: return
+                  if (subtitleAdded) return
+                  // 0 = subtitle track
+                  subtitleAdded = player.addSlave(0, Uri.fromFile(File(path)), true)
+              }
+
+              private fun floating() {
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      try {
+                          enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                      } catch (e: Exception) {
+                          Toast.makeText(this, e.message ?: "Error", Toast.LENGTH_LONG).show()
+                      }
+                  }
+              }
+
+              override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
+                  super.onPictureInPictureModeChanged(inPip, config)
+                  controls.visibility = if (inPip) View.GONE else View.VISIBLE
+                  info.visibility = View.GONE
               }
 
               private fun speedText(value: Float) = String.format("%.1fx", value)
@@ -441,6 +686,7 @@ jobs:
               override fun onSaveInstanceState(out: Bundle) {
                   super.onSaveInstanceState(out)
                   out.putFloat("speed", speed)
+                  out.putString("subtitle", subtitle)
               }
 
               private fun rotate() {
@@ -519,7 +765,8 @@ jobs:
 
               override fun onStart() {
                   super.onStart()
-                  player.attachViews(video, null, false, false)
+                  player.attachViews(video, null, true, false)
+                  subtitleAdded = false
                   val uri = intent.data ?: return finish()
                   file = contentResolver.openFileDescriptor(uri, "r")
                   val descriptor = file?.fileDescriptor ?: return finish()
@@ -550,6 +797,7 @@ jobs:
 
               override fun onDestroy() {
                   super.onDestroy()
+                  if (current === this) current = null
                   handler.removeCallbacksAndMessages(null)
                   player.release()
                   vlc.release()
