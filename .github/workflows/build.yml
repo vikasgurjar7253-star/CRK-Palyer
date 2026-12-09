@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 6
-                  versionName "0.6"
+                  versionCode 7
+                  versionName "0.7"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -59,6 +59,10 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <application android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
@@ -68,6 +72,8 @@ jobs:
                   </activity>
                   <activity android:name=".PlayerActivity" android:supportsPictureInPicture="true" android:exported="false"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+                  <service android:name=".MusicService" android:exported="false"
+                      android:foregroundServiceType="mediaPlayback" />
               </application>
           </manifest>
           END_OF_FILE
@@ -139,6 +145,13 @@ jobs:
               private lateinit var search: EditText
               private lateinit var viewButton: TextView
               private val tabs = mutableListOf<TextView>()
+              private lateinit var mini: LinearLayout
+              private lateinit var miniName: TextView
+              private lateinit var miniPlay: TextView
+              private var songs = listOf<Song>()
+              private val audioPermission =
+                  if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+                  else Manifest.permission.READ_EXTERNAL_STORAGE
               private var videos = listOf<Video>()
               private var openFolder: String? = null
               private var tab = 0
@@ -228,13 +241,29 @@ jobs:
                   grid.clipToPadding = false
                   page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
 
+                  mini = LinearLayout(this)
+                  mini.gravity = Gravity.CENTER_VERTICAL
+                  mini.background = round(Color.parseColor("#26265A"), 14)
+                  mini.setPadding(dp(14), dp(2), dp(4), dp(2))
+                  miniName = text("", 14f, Color.WHITE)
+                  miniName.maxLines = 1
+                  miniName.ellipsize = TextUtils.TruncateAt.END
+                  mini.addView(miniName, LinearLayout.LayoutParams(0, -2, 1f))
+                  mini.addView(button("\u23EE") { music("previous") })
+                  miniPlay = button("\u23EF") { music("toggle") }
+                  mini.addView(miniPlay)
+                  mini.addView(button("\u23ED") { music("next") })
+                  mini.addView(button("\u2715") { music("stop") })
+                  page.addView(mini, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(6)) })
+
                   val bottom = LinearLayout(this)
                   bottom.setBackgroundColor(card)
-                  listOf("\u25B6\nVideos", "\uD83D\uDCC1\nFolders", "\u2139\nAbout").forEachIndexed { index, name ->
+                  listOf("\u25B6\nVideos", "\uD83D\uDCC1\nFolders", "\u266B\nMusic", "\u2139\nAbout").forEachIndexed { index, name ->
                       val item = button(name) {
-                          if (index == 2) showAbout() else {
+                          if (index == 3) showAbout() else {
                               tab = index
                               openFolder = null
+                              if (index == 2) openMusic()
                               showList()
                           }
                       }
@@ -246,6 +275,55 @@ jobs:
                   setContentView(page)
 
                   if (allowed()) loadVideos() else requestPermissions(arrayOf(permission), 1)
+                  if (tab == 2 && audioAllowed()) loadSongs()
+              }
+
+              private fun audioAllowed() = checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
+
+              private fun openMusic() {
+                  val needed = mutableListOf<String>()
+                  if (!audioAllowed()) needed.add(audioPermission)
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                      needed.add(Manifest.permission.POST_NOTIFICATIONS)
+                  if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 3)
+                  if (audioAllowed()) loadSongs()
+              }
+
+              private fun loadSongs() {
+                  val found = mutableListOf<Song>()
+                  val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                  val columns = arrayOf("_id", "_display_name", "artist", "duration")
+                  contentResolver.query(base, columns, "is_music != 0", null, "_display_name COLLATE NOCASE")?.use { c ->
+                      while (c.moveToNext()) {
+                          found.add(Song(ContentUris.withAppendedId(base, c.getLong(0)), c.getString(1) ?: "Song",
+                              c.getString(2) ?: "", c.getLong(3)))
+                      }
+                  }
+                  songs = found
+              }
+
+              private fun music(action: String) {
+                  val intent = Intent(this, MusicService::class.java).setAction(action)
+                  if (action == "play" && Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+                  else startService(intent)
+              }
+
+              private fun showMini() {
+                  mini.visibility = if (MusicService.now == null) View.GONE else View.VISIBLE
+                  miniName.text = MusicService.now ?: ""
+                  miniPlay.text = if (MusicService.playing) "\u23F8" else "\u25B6"
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  MusicService.changed = { showMini() }
+                  showMini()
+              }
+
+              override fun onPause() {
+                  super.onPause()
+                  MusicService.changed = null
               }
 
               private fun showAbout() {
@@ -279,6 +357,11 @@ jobs:
 
               override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
                   super.onRequestPermissionsResult(code, permissions, results)
+                  if (code == 3) {
+                      if (audioAllowed()) loadSongs()
+                      showList()
+                      return
+                  }
                   if (allowed()) loadVideos()
                   else Toast.makeText(this, R.string.allow, Toast.LENGTH_LONG).show()
               }
@@ -309,13 +392,22 @@ jobs:
                   val folder = openFolder
                   val folderView = tab == 1 && folder == null
                   val wide = resources.configuration.screenWidthDp
-                  grid.numColumns = if (asGrid) maxOf(2, wide / 180) else 1
+                  grid.numColumns = if (asGrid && tab != 2) maxOf(2, wide / 180) else 1
                   viewButton.text = if (asGrid) "\u2630" else "\u25A6"
                   heading.text = if (folder == null) "CRK Player"
                       else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
                   tabs.forEachIndexed { index, item -> item.setTextColor(if (index == tab) blue else grey) }
 
-                  if (folderView) {
+                  if (tab == 2) {
+                      val shown = songs.filter { it.name.contains(query, true) || it.artist.contains(query, true) }
+                      grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) + "  " + it.artist },
+                          shown.map { null }, false)
+                      grid.setOnItemClickListener { _, _, position, _ ->
+                          MusicService.songs = shown
+                          MusicService.index = position
+                          music("play")
+                      }
+                  } else if (folderView) {
                       val folders = videos.groupBy { it.folderId }.values
                           .filter { it[0].folder.contains(query, true) }
                       grid.adapter = Cards(folders.map { it[0].folder }, folders.map { "" + it.size + " videos" },
@@ -337,7 +429,8 @@ jobs:
               inner class Cards(
                   private val names: List<String>,
                   private val details: List<String>,
-                  private val pictures: List<Video>
+                  private val pictures: List<Video?>,
+                  private val tiles: Boolean = asGrid
               ) : BaseAdapter() {
                   override fun getCount() = names.size
                   override fun getItem(position: Int): Any = names[position]
@@ -345,7 +438,7 @@ jobs:
 
                   override fun getView(position: Int, old: View?, parent: ViewGroup): View {
                       val box = LinearLayout(this@MainActivity)
-                      box.orientation = if (asGrid) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                      box.orientation = if (tiles) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
                       box.gravity = Gravity.CENTER_VERTICAL
                       box.background = round(card, 14)
                       box.setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -354,11 +447,11 @@ jobs:
                       image.scaleType = ImageView.ScaleType.CENTER_CROP
                       image.background = round(Color.parseColor("#26265A"), 10)
                       image.clipToOutline = true
-                      box.addView(image, LinearLayout.LayoutParams(if (asGrid) -1 else dp(120), dp(if (asGrid) 100 else 70)))
+                      box.addView(image, LinearLayout.LayoutParams(if (tiles) -1 else dp(120), dp(if (tiles) 100 else 70)))
 
                       val words = LinearLayout(this@MainActivity)
                       words.orientation = LinearLayout.VERTICAL
-                      words.setPadding(dp(if (asGrid) 2 else 12), dp(6), dp(2), 0)
+                      words.setPadding(dp(if (tiles) 2 else 12), dp(6), dp(2), 0)
                       val name = text(names[position], 14f, Color.WHITE)
                       name.setLines(2)
                       name.ellipsize = TextUtils.TruncateAt.END
@@ -367,6 +460,11 @@ jobs:
                       box.addView(words, LinearLayout.LayoutParams(-1, -2))
 
                       val video = pictures[position]
+                      if (video == null) {
+                          image.scaleType = ImageView.ScaleType.CENTER
+                          image.setImageResource(android.R.drawable.ic_media_play)
+                          return box
+                      }
                       image.tag = video.id
                       val saved = cache.get(video.id)
                       image.setImageBitmap(saved)
@@ -765,6 +863,7 @@ jobs:
 
               override fun onStart() {
                   super.onStart()
+                  stopService(Intent(this, MusicService::class.java))
                   player.attachViews(video, null, true, false)
                   subtitleAdded = false
                   val uri = intent.data ?: return finish()
@@ -812,6 +911,189 @@ jobs:
                   <inset android:drawable="@drawable/icon_image" android:inset="14%" />
               </foreground>
           </adaptive-icon>
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/MusicService.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.media.AudioManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.ParcelFileDescriptor
+          import org.videolan.libvlc.LibVLC
+          import org.videolan.libvlc.Media
+          import org.videolan.libvlc.MediaPlayer
+
+          class Song(val uri: Uri, val name: String, val artist: String, val duration: Long)
+
+          class MusicService : Service() {
+              companion object {
+                  var songs = listOf<Song>()
+                  var index = 0
+                  var now: String? = null
+                  var playing = false
+                  var changed: (() -> Unit)? = null
+              }
+
+              private lateinit var vlc: LibVLC
+              private lateinit var player: MediaPlayer
+              private lateinit var audio: AudioManager
+              private var file: ParcelFileDescriptor? = null
+              private var resumeAfterFocus = false
+              private var failures = 0
+              private val handler = Handler(Looper.getMainLooper())
+
+              private val focus = AudioManager.OnAudioFocusChangeListener { change ->
+                  if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                      if (resumeAfterFocus) resume()
+                      resumeAfterFocus = false
+                  } else if (playing) {
+                      resumeAfterFocus = change != AudioManager.AUDIOFOCUS_LOSS
+                      pause()
+                  }
+              }
+
+              private val unplugged = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context, intent: Intent) {
+                      if (playing) pause()
+                  }
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                  vlc = LibVLC(this)
+                  player = MediaPlayer(vlc)
+                  player.setEventListener(MediaPlayer.EventListener { event ->
+                      if (event.type == MediaPlayer.Event.Playing) {
+                          failures = 0
+                      } else if (event.type == MediaPlayer.Event.EndReached) {
+                          handler.post { move(1) }
+                      } else if (event.type == MediaPlayer.Event.EncounteredError) {
+                          failures++
+                          handler.post { if (failures < 3) move(1) else stopSelf() }
+                      }
+                  })
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(
+                          NotificationChannel("music", "Music", NotificationManager.IMPORTANCE_LOW))
+                  }
+                  registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (songs.isEmpty()) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  when (intent?.action) {
+                      "play" -> start()
+                      "toggle" -> if (playing) pause() else resume()
+                      "next" -> move(1)
+                      "previous" -> move(-1)
+                      "stop" -> stopSelf()
+                  }
+                  return START_NOT_STICKY
+              }
+
+              private fun start() {
+                  val song = songs.getOrNull(index) ?: return stopSelf()
+                  now = song.name
+                  playing = true
+                  startForeground(1, note())
+                  audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+                  try {
+                      player.stop()
+                      file?.close()
+                      file = contentResolver.openFileDescriptor(song.uri, "r")
+                      val media = Media(vlc, file!!.fileDescriptor)
+                      player.media = media
+                      media.release()
+                      player.play()
+                  } catch (e: Exception) {
+                      stopSelf()
+                  }
+                  changed?.invoke()
+              }
+
+              private fun move(step: Int) {
+                  if (songs.isEmpty()) return
+                  index = (index + step + songs.size) % songs.size
+                  start()
+              }
+
+              private fun pause() {
+                  player.pause()
+                  playing = false
+                  update()
+              }
+
+              private fun resume() {
+                  audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+                  player.play()
+                  playing = true
+                  update()
+              }
+
+              private fun update() {
+                  getSystemService(NotificationManager::class.java).notify(1, note())
+                  changed?.invoke()
+              }
+
+              private fun action(name: String, code: Int): PendingIntent = PendingIntent.getService(
+                  this, code, Intent(this, MusicService::class.java).setAction(name),
+                  PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+              @Suppress("DEPRECATION")
+              private fun note(): Notification {
+                  val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "music")
+                      else Notification.Builder(this)
+                  val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+                      PendingIntent.FLAG_IMMUTABLE)
+                  return builder
+                      .setSmallIcon(android.R.drawable.ic_media_play)
+                      .setContentTitle(now)
+                      .setContentText("CRK Player")
+                      .setContentIntent(open)
+                      .setOnlyAlertOnce(true)
+                      .setVisibility(Notification.VISIBILITY_PUBLIC)
+                      .addAction(android.R.drawable.ic_media_previous, "Previous", action("previous", 1))
+                      .addAction(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                          "Play or pause", action("toggle", 2))
+                      .addAction(android.R.drawable.ic_media_next, "Next", action("next", 3))
+                      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action("stop", 4))
+                      .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2))
+                      .build()
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  handler.removeCallbacksAndMessages(null)
+                  unregisterReceiver(unplugged)
+                  audio.abandonAudioFocus(focus)
+                  player.stop()
+                  player.release()
+                  vlc.release()
+                  file?.close()
+                  now = null
+                  playing = false
+                  changed?.invoke()
+              }
+          }
           END_OF_FILE
       - name: Add app icon
         run: |
