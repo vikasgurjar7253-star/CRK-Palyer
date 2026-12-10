@@ -39,8 +39,8 @@ jobs:
                   applicationId "com.crk.player"
                   minSdk 24
                   targetSdk 34
-                  versionCode 11
-                  versionName "1.1"
+                  versionCode 12
+                  versionName "1.2"
                   ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
               }
               compileOptions {
@@ -216,6 +216,7 @@ jobs:
               private var query = ""
               private var secret = false
               private var playingSecret = false
+              private var favOnly = false
               private val worker = Executors.newFixedThreadPool(2)
               private val cache = LruCache<Long, Bitmap>(80)
               private val permission =
@@ -266,6 +267,13 @@ jobs:
                   heading.maxLines = 1
                   heading.ellipsize = TextUtils.TruncateAt.END
                   top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                  val star = button("\u2606") { }
+                  star.setOnClickListener {
+                      favOnly = !favOnly
+                      star.text = if (favOnly) "\u2605" else "\u2606"
+                      showList()
+                  }
+                  top.addView(star)
                   top.addView(button("\uD83D\uDD17") { askLink() })
                   top.addView(button("\uD83D\uDD12") { askPin() })
                   top.addView(button("\uD83D\uDD0D") { toggleSearch() })
@@ -561,7 +569,10 @@ jobs:
                   grid.numColumns = if (asGrid && tab != 2) maxOf(2, wide / 180) else 1
                   viewButton.text = if (asGrid) "\u2630" else "\u25A6"
                   val ids = hidden()
-                  val visible = videos.filter { ids.contains(it.id.toString()) == secret }
+                  val favs = getSharedPreferences("favs", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet<String>()
+                  val visible = videos.filter {
+                      ids.contains(it.id.toString()) == secret && (!favOnly || favs.contains(it.uri.toString()))
+                  }
                   grid.onItemLongClickListener = null
                   heading.text = if (secret) getString(R.string.private_title) else if (folder == null) "CRK Player"
                       else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
@@ -591,7 +602,11 @@ jobs:
                       grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) }, shown)
                       grid.setOnItemClickListener { _, _, position, _ ->
                           playingSecret = secret
-                          startActivity(Intent(this, PlayerActivity::class.java).setData(shown[position].uri))
+                          val chosen = shown[position]
+                          val same = shown.filter { it.folderId == chosen.folderId }
+                          startActivity(Intent(this, PlayerActivity::class.java).setData(chosen.uri)
+                              .putExtra("uris", same.map { it.uri.toString() }.toTypedArray())
+                              .putExtra("index", same.indexOf(chosen)))
                       }
                       grid.setOnItemLongClickListener { _, _, position, _ ->
                           askHide(shown[position])
@@ -684,28 +699,34 @@ jobs:
 
           import android.app.Activity
           import android.app.AlertDialog
+          import android.app.Dialog
+          import android.graphics.drawable.ColorDrawable
+          import android.media.MediaMetadataRetriever
+          import android.widget.ScrollView
           import android.app.PictureInPictureParams
           import android.content.Context
           import android.content.Intent
-          import android.net.Uri
-          import android.os.Build
-          import java.io.File
           import android.content.pm.ActivityInfo
+          import android.content.res.ColorStateList
           import android.content.res.Configuration
           import android.graphics.Color
           import android.graphics.drawable.GradientDrawable
-          import android.content.res.ColorStateList
           import android.media.AudioManager
+          import android.net.Uri
+          import android.os.Build
           import android.os.Bundle
           import android.os.Handler
           import android.os.Looper
           import android.os.ParcelFileDescriptor
+          import android.provider.OpenableColumns
           import android.view.Gravity
           import android.view.MotionEvent
           import android.view.View
+          import android.view.WindowInsets
+          import android.view.WindowInsetsController
           import android.view.WindowManager
-          import android.widget.Button
           import android.widget.FrameLayout
+          import android.widget.ImageView
           import android.widget.LinearLayout
           import android.widget.SeekBar
           import android.widget.TextView
@@ -714,6 +735,7 @@ jobs:
           import org.videolan.libvlc.Media
           import org.videolan.libvlc.MediaPlayer
           import org.videolan.libvlc.util.VLCVideoLayout
+          import java.io.File
           import kotlin.math.abs
 
           class PlayerActivity : Activity() {
@@ -721,24 +743,51 @@ jobs:
                   private var current: PlayerActivity? = null
                   fun pauseNow() { current?.let { if (it.player.isPlaying) it.player.pause() } }
               }
-              private var subtitle: String? = null
-              private var subtitleAdded = false
+
+              private val blue = Color.parseColor("#22D3EE")
+              private val pink = Color.parseColor("#E040FB")
+
               private lateinit var vlc: LibVLC
               private lateinit var player: MediaPlayer
               private lateinit var video: VLCVideoLayout
-              private lateinit var controls: LinearLayout
+              private lateinit var topBar: LinearLayout
+              private lateinit var bottomBar: LinearLayout
+              private lateinit var sideLeft: LinearLayout
+              private lateinit var sideRight: LinearLayout
               private lateinit var seek: SeekBar
-              private lateinit var time: TextView
+              private lateinit var elapsed: TextView
+              private lateinit var total: TextView
+              private lateinit var titleView: TextView
               private lateinit var info: TextView
-              private lateinit var unlock: Button
+              private lateinit var unlock: ImageView
+              private lateinit var playButton: ImageView
+              private lateinit var muteButton: ImageView
+              private lateinit var speedButton: TextView
               private lateinit var audio: AudioManager
+
               private var file: ParcelFileDescriptor? = null
+              private var uris = listOf<Uri>()
+              private var index = 0
               private var position = 0L
+              private var speed = 1.0f
               private var locked = false
               private var dragging = false
-              private var speed = 1.0f
+              private var muted = false
               private var ended = false
-              private lateinit var speedButton: Button
+              private var shownPlaying = false
+              private var subtitle: String? = null
+              private var subtitleAdded = false
+              private var scale = 0
+              private var loopMode = 2
+              private var pointA = -1L
+              private var pointB = -1L
+              private var night = false
+              private var mirror = false
+              private var hardware = true
+              private lateinit var nightView: View
+              private val scales = arrayOf(MediaPlayer.ScaleType.SURFACE_BEST_FIT, MediaPlayer.ScaleType.SURFACE_FILL,
+                  MediaPlayer.ScaleType.SURFACE_16_9, MediaPlayer.ScaleType.SURFACE_4_3, MediaPlayer.ScaleType.SURFACE_ORIGINAL)
+              private val scaleNames = arrayOf("Fit", "Fill", "16:9", "4:3", "100%")
 
               private var downX = 0f
               private var downY = 0f
@@ -751,14 +800,21 @@ jobs:
               private val handler = Handler(Looper.getMainLooper())
               private val hideInfo = Runnable { info.visibility = View.GONE }
               private val hideUnlock = Runnable { unlock.visibility = View.GONE }
+              private val autoHide = Runnable { if (player.isPlaying) showControls(false) }
               private val tick = object : Runnable {
                   override fun run() {
+                      if (pointB > 0 && player.time >= pointB) player.setTime(maxOf(0L, pointA))
                       val length = player.length
                       if (length > 0 && !dragging) {
                           seek.progress = (player.time * 1000 / length).toInt()
-                          time.text = clock(player.time) + " / " + clock(length)
+                          elapsed.text = clock(maxOf(0L, player.time))
+                          total.text = clock(length)
                       }
-                      handler.postDelayed(this, 500)
+                      if (player.isPlaying != shownPlaying) {
+                          shownPlaying = player.isPlaying
+                          playButton.setImageDrawable(Icon(if (shownPlaying) "pause" else "play"))
+                      }
+                      handler.postDelayed(this, 250)
                   }
               }
 
@@ -766,15 +822,50 @@ jobs:
                   super.attachBaseContext(Lang.wrap(base))
               }
 
+              private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+              private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
+                  setColor(color)
+                  cornerRadius = dp(radius).toFloat()
+              }
+
+              private fun scrim(top: Boolean) = GradientDrawable(
+                  if (top) GradientDrawable.Orientation.TOP_BOTTOM else GradientDrawable.Orientation.BOTTOM_TOP,
+                  intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT))
+
+              private fun icon(kind: String, action: () -> Unit): ImageView {
+                  val view = ImageView(this)
+                  view.setImageDrawable(Icon(kind))
+                  view.setPadding(dp(9), dp(9), dp(9), dp(9))
+                  view.setOnClickListener { showControls(true); action() }
+                  return view
+              }
+
+              private fun label(size: Float): TextView {
+                  val t = TextView(this)
+                  t.setTextColor(Color.WHITE)
+                  t.textSize = size
+                  return t
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                   current?.finish()
                   current = this
-                  subtitle = savedInstanceState?.getString("subtitle")
                   audio = getSystemService(AUDIO_SERVICE) as AudioManager
-                  position = getSharedPreferences("resume", MODE_PRIVATE).getLong(intent.data.toString(), 0L)
+                  loopMode = getSharedPreferences("look", MODE_PRIVATE).getInt("loop", 2)
+                  hardware = getSharedPreferences("look", MODE_PRIVATE).getBoolean("hw", true)
+
+                  val first = intent.data
+                  val listed = intent.getStringArrayExtra("uris")
+                  uris = if (listed != null) listed.map { Uri.parse(it) } else if (first != null) listOf(first) else listOf()
+                  index = savedInstanceState?.getInt("index") ?: intent.getIntExtra("index", 0)
+                  if (index !in uris.indices) index = 0
+                  subtitle = savedInstanceState?.getString("subtitle")
                   speed = savedInstanceState?.getFloat("speed") ?: 1.0f
+                  if (uris.isNotEmpty()) position = prefs().getLong(uris[index].toString(), 0L)
+
                   vlc = LibVLC(this)
                   player = MediaPlayer(vlc)
                   video = VLCVideoLayout(this)
@@ -782,112 +873,556 @@ jobs:
                   val touch = View(this)
                   touch.setOnTouchListener { view, event -> gesture(view, event) }
 
-                  time = label()
+                  titleView = label(16f)
+                  titleView.maxLines = 1
+                  titleView.ellipsize = android.text.TextUtils.TruncateAt.END
+                  topBar = LinearLayout(this)
+                  topBar.gravity = Gravity.CENTER_VERTICAL
+                  topBar.background = scrim(true)
+                  topBar.setPadding(dp(20), dp(14), dp(20), dp(18))
+                  topBar.addView(icon("back") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                  topBar.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+                  topBar.addView(icon("cc") { chooseSubtitle() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                  topBar.addView(icon("track") { chooseAudio() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                  topBar.addView(icon("more") { moreMenu() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+
+                  elapsed = label(13f)
+                  total = label(13f)
+                  elapsed.text = "0:00"
+                  total.text = "0:00"
                   seek = SeekBar(this)
                   seek.max = 1000
-                  seek.progressTintList = ColorStateList.valueOf(Color.parseColor("#E040FB"))
-                  seek.thumbTintList = ColorStateList.valueOf(Color.parseColor("#22D3EE"))
+                  seek.progressTintList = ColorStateList.valueOf(pink)
+                  seek.thumbTintList = ColorStateList.valueOf(blue)
                   seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                       override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                          if (fromUser) player.setTime(player.length * value / 1000)
+                          if (!fromUser) return
+                          val length = player.length
+                          player.setTime(length * value / 1000)
+                          elapsed.text = clock(length * value / 1000)
+                          showControls(true)
                       }
                       override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
                       override fun onStopTrackingTouch(bar: SeekBar) { dragging = false }
                   })
+                  val seekRow = LinearLayout(this)
+                  seekRow.gravity = Gravity.CENTER_VERTICAL
+                  seekRow.addView(elapsed)
+                  seekRow.addView(seek, LinearLayout.LayoutParams(0, -2, 1f))
+                  seekRow.addView(total)
+
+                  playButton = icon("play") { if (player.isPlaying) player.pause() else player.play() }
+                  playButton.setPadding(dp(14), dp(14), dp(14), dp(14))
+                  playButton.background = GradientDrawable().apply {
+                      setShape(GradientDrawable.OVAL)
+                      setColor(Color.argb(120, 20, 20, 60))
+                      setStroke(dp(2), blue)
+                  }
+                  speedButton = label(16f)
+                  speedButton.text = speedText(speed)
+                  speedButton.gravity = Gravity.CENTER
+                  speedButton.setPadding(dp(12), dp(8), dp(12), dp(8))
+                  speedButton.setOnClickListener { showControls(true); chooseSpeed() }
 
                   val buttons = LinearLayout(this)
-                  buttons.gravity = Gravity.CENTER
-                  addButton(buttons, "🔒") { setLocked(true) }
-                  addButton(buttons, "-10s") { player.setTime(maxOf(0L, player.time - 10000)) }
-                  addButton(buttons, "⏯") { if (player.isPlaying) player.pause() else player.play() }
-                  addButton(buttons, "+10s") { player.setTime(player.time + 10000) }
-                  addButton(buttons, "⟳") { rotate() }
+                  buttons.gravity = Gravity.CENTER_VERTICAL
+                  buttons.addView(playButton, LinearLayout.LayoutParams(dp(58), dp(58)))
+                  buttons.addView(icon("prev") { go(-1) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { setMargins(dp(14), 0, 0, 0) })
+                  buttons.addView(icon("next") { go(1) }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                  buttons.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                  buttons.addView(speedButton)
+                  buttons.addView(icon("ratio") {
+                      scale = (scale + 1) % scales.size
+                      player.setVideoScale(scales[scale])
+                      show(scaleNames[scale])
+                  }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                  if (Build.VERSION.SDK_INT >= 26) buttons.addView(icon("pip") { floating() }, LinearLayout.LayoutParams(dp(44), dp(44)))
 
-                  speedButton = Button(this)
-                  neon(speedButton)
-                  speedButton.text = speedText(speed)
-                  speedButton.setOnClickListener { chooseSpeed() }
-                  buttons.addView(speedButton, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(6, 6, 6, 6) })
+                  bottomBar = LinearLayout(this)
+                  bottomBar.orientation = LinearLayout.VERTICAL
+                  bottomBar.background = scrim(false)
+                  bottomBar.setPadding(dp(20), dp(24), dp(20), dp(14))
+                  bottomBar.addView(seekRow, LinearLayout.LayoutParams(-1, -2))
+                  bottomBar.addView(buttons, LinearLayout.LayoutParams(-1, -2))
 
-                  controls = LinearLayout(this)
-                  controls.orientation = LinearLayout.VERTICAL
-                  controls.setBackgroundColor(Color.argb(150, 0, 0, 0))
-                  controls.addView(time)
-                  controls.addView(seek, LinearLayout.LayoutParams(-1, -2))
-                  controls.addView(buttons)
-                  val extra = LinearLayout(this)
-                  extra.gravity = Gravity.CENTER
-                  addButton(extra, "CC " + getString(R.string.subtitle)) { pickSubtitle() }
-                  if (Build.VERSION.SDK_INT >= 26) addButton(extra, "\u29C9 " + getString(R.string.floating)) { floating() }
-                  addButton(extra, "\uD83C\uDF9A EQ") { Sound.equalizer(this, player) }
-                  addButton(extra, "\u23F2 Sleep") { Sound.sleep(this) }
-                  controls.addView(extra)
+                  muteButton = icon("volume") {
+                      muted = !muted
+                      player.setVolume(if (muted) 0 else 100)
+                      muteButton.setImageDrawable(Icon(if (muted) "mute" else "volume"))
+                  }
+                  muteButton.background = shape(Color.argb(150, 0, 0, 0), 10)
+                  val lockButton = icon("lock") { setLocked(true) }
+                  lockButton.background = shape(Color.argb(150, 0, 0, 0), 10)
+                  sideLeft = LinearLayout(this)
+                  sideLeft.orientation = LinearLayout.VERTICAL
+                  sideLeft.addView(muteButton, LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, 0, 0, dp(12)) })
+                  sideLeft.addView(lockButton, LinearLayout.LayoutParams(dp(46), dp(46)))
 
-                  info = label()
-                  info.textSize = 22f
-                  info.setBackgroundColor(Color.argb(170, 0, 0, 0))
+                  val rotateButton = icon("rotate") { rotate() }
+                  rotateButton.background = shape(Color.argb(150, 0, 0, 0), 10)
+                  sideRight = LinearLayout(this)
+                  sideRight.addView(rotateButton, LinearLayout.LayoutParams(dp(46), dp(46)))
+
+                  info = label(22f)
+                  info.setPadding(dp(18), dp(10), dp(18), dp(10))
+                  info.background = shape(Color.argb(170, 0, 0, 0), 12)
                   info.visibility = View.GONE
 
-                  unlock = Button(this)
-                  unlock.text = "🔓"
-                  neon(unlock)
+                  unlock = ImageView(this)
+                  unlock.setImageDrawable(Icon("unlock"))
+                  unlock.setPadding(dp(12), dp(12), dp(12), dp(12))
+                  unlock.background = shape(Color.argb(190, 20, 20, 60), 14)
                   unlock.visibility = View.GONE
                   unlock.setOnClickListener { setLocked(false) }
 
                   val root = FrameLayout(this)
                   root.setBackgroundColor(Color.BLACK)
-                  root.addView(video)
-                  root.addView(touch)
-                  root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-                  root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-                  root.addView(unlock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                   root.layoutDirection = View.LAYOUT_DIRECTION_LTR
+                  root.addView(video)
+                  nightView = View(this)
+                  nightView.setBackgroundColor(Color.argb(110, 40, 20, 0))
+                  nightView.visibility = View.GONE
+                  root.addView(nightView, FrameLayout.LayoutParams(-1, -1))
+                  root.addView(touch)
+                  root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+                  root.addView(bottomBar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                  root.addView(sideLeft, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
+                      .apply { setMargins(dp(24), 0, 0, 0) })
+                  root.addView(sideRight, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL)
+                      .apply { setMargins(0, 0, dp(24), 0) })
+                  root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                  root.addView(unlock, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
+                      .apply { setMargins(dp(24), 0, 0, 0) })
                   setContentView(root)
+                  immersive()
 
                   player.setEventListener(MediaPlayer.EventListener { event ->
                       if (event.type == MediaPlayer.Event.EncounteredError) {
                           Toast.makeText(this, R.string.play_error, Toast.LENGTH_LONG).show()
                       } else if (event.type == MediaPlayer.Event.Playing) {
                           player.setRate(speed)
+                          player.setVolume(if (muted) 0 else 100)
+                          player.setVideoScale(scales[scale])
                           addSubtitle()
                       } else if (event.type == MediaPlayer.Event.EndReached) {
                           ended = true
-                          finish()
+                          handler.post { finished() }
                       }
                   })
+                  showControls(true)
               }
 
-              private fun label(): TextView {
-                  val t = TextView(this)
-                  t.setTextColor(Color.WHITE)
-                  t.setPadding(24, 12, 24, 12)
-                  return t
-              }
-
-              private fun neon(b: Button) {
-                  val shape = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                      intArrayOf(Color.argb(170, 30, 60, 160), Color.argb(170, 130, 30, 150)))
-                  shape.cornerRadius = 60f
-                  shape.setStroke(2, Color.parseColor("#22D3EE"))
-                  b.background = shape
-                  b.setTextColor(Color.WHITE)
-                  b.isAllCaps = false
-                  b.minWidth = 0
-                  b.minimumWidth = 0
-                  b.setPadding(8, 8, 8, 8)
-              }
-
-              private fun addButton(row: LinearLayout, text: String, action: () -> Unit) {
-                  val b = Button(this)
-                  b.text = text
-                  b.setOnClickListener { action() }
-                  neon(b)
-                  row.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(6, 6, 6, 6) })
-              }
+              private fun prefs() = getSharedPreferences("resume", MODE_PRIVATE)
 
               private fun clock(ms: Long): String {
                   val s = ms / 1000
                   return String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+              }
+
+              private fun nameOf(uri: Uri): String {
+                  if (uri.scheme == "content") {
+                      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                          if (it.moveToFirst()) return it.getString(0) ?: ""
+                      }
+                  }
+                  return uri.lastPathSegment ?: ""
+              }
+
+              private fun immersive() {
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      val params = window.attributes
+                      params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                      window.attributes = params
+                  }
+                  if (Build.VERSION.SDK_INT >= 30) {
+                      window.setDecorFitsSystemWindows(false)
+                      window.insetsController?.let {
+                          it.hide(WindowInsets.Type.systemBars())
+                          it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      }
+                  } else {
+                      @Suppress("DEPRECATION")
+                      window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
+                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                  }
+              }
+
+              override fun onWindowFocusChanged(hasFocus: Boolean) {
+                  super.onWindowFocusChanged(hasFocus)
+                  if (hasFocus) immersive()
+              }
+
+              private fun showControls(show: Boolean) {
+                  val state = if (show && !locked) View.VISIBLE else View.GONE
+                  topBar.visibility = state
+                  bottomBar.visibility = state
+                  sideLeft.visibility = state
+                  sideRight.visibility = state
+                  handler.removeCallbacks(autoHide)
+                  if (state == View.VISIBLE) handler.postDelayed(autoHide, 4000)
+              }
+
+              private fun setLocked(value: Boolean) {
+                  locked = value
+                  showControls(!value)
+                  unlock.visibility = if (value) View.VISIBLE else View.GONE
+                  handler.removeCallbacks(hideUnlock)
+                  if (value) handler.postDelayed(hideUnlock, 2000)
+              }
+
+              private fun show(text: String) {
+                  info.text = text
+                  info.visibility = View.VISIBLE
+                  handler.removeCallbacks(hideInfo)
+                  handler.postDelayed(hideInfo, 800)
+              }
+
+              private fun speedText(value: Float) = String.format("%.1fx", value)
+
+              private fun chooseSpeed() {
+                  val text = label(24f)
+                  text.gravity = Gravity.CENTER
+                  text.text = speedText(speed)
+                  val bar = SeekBar(this)
+                  bar.max = 39
+                  bar.progress = Math.round(speed * 10) - 1
+                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
+                          speed = (value + 1) / 10f
+                          player.setRate(speed)
+                          text.text = speedText(speed)
+                          speedButton.text = speedText(speed)
+                      }
+                      override fun onStartTrackingTouch(b: SeekBar) {}
+                      override fun onStopTrackingTouch(b: SeekBar) {}
+                  })
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.VERTICAL
+                  box.setPadding(dp(16), dp(16), dp(16), dp(16))
+                  box.addView(text)
+                  box.addView(bar, LinearLayout.LayoutParams(-1, -2))
+                  AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                      .setView(box)
+                      .setNeutralButton("1.0x") { _, _ -> bar.progress = 9 }
+                      .setPositiveButton("OK", null)
+                      .show()
+              }
+
+              private fun chooseSubtitle() {
+                  val tracks: Array<MediaPlayer.TrackDescription> = player.spuTracks ?: emptyArray()
+                  val names = ArrayList<String>()
+                  names.add(getString(R.string.off))
+                  tracks.forEach { names.add(it.name) }
+                  names.add("+ " + getString(R.string.subtitle))
+                  AlertDialog.Builder(this)
+                      .setTitle("CC")
+                      .setItems(names.toTypedArray()) { _, which ->
+                          if (which == 0) player.setSpuTrack(-1)
+                          else if (which == names.size - 1) pickSubtitle()
+                          else player.setSpuTrack(tracks[which - 1].id)
+                      }
+                      .show()
+              }
+
+              private fun chooseAudio() {
+                  val tracks: Array<MediaPlayer.TrackDescription> = player.audioTracks ?: emptyArray()
+                  if (tracks.isEmpty()) return
+                  val names = tracks.map { it.name }.toTypedArray()
+                  AlertDialog.Builder(this)
+                      .setTitle("🎧")
+                      .setItems(names) { _, which -> player.setAudioTrack(tracks[which].id) }
+                      .show()
+              }
+
+              private fun key() = uris[index].toString()
+
+              private fun favorites(): MutableSet<String> =
+                  HashSet(getSharedPreferences("favs", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet<String>())
+
+              private fun ring(view: ImageView, active: Boolean) {
+                  val circle = GradientDrawable()
+                  circle.setShape(GradientDrawable.OVAL)
+                  circle.setColor(if (active) Color.argb(110, 34, 211, 238) else Color.TRANSPARENT)
+                  circle.setStroke(dp(2), if (active) blue else Color.argb(200, 255, 255, 255))
+                  view.background = circle
+              }
+
+              private fun moreMenu() {
+                  val sheet = Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+                  val column = LinearLayout(this)
+                  column.orientation = LinearLayout.VERTICAL
+                  column.setPadding(dp(16), dp(20), dp(16), dp(24))
+
+                  fun heading(name: String) {
+                      val t = label(14f)
+                      t.text = name
+                      t.setTextColor(Color.parseColor("#B0B0D0"))
+                      t.setPadding(dp(8), dp(16), 0, dp(6))
+                      column.addView(t)
+                  }
+
+                  fun cell(kind: String, name: String, active: Boolean, action: (ImageView) -> Unit): LinearLayout {
+                      val box = LinearLayout(this)
+                      box.orientation = LinearLayout.VERTICAL
+                      box.gravity = Gravity.CENTER_HORIZONTAL
+                      box.setPadding(0, dp(8), 0, dp(8))
+                      val image = ImageView(this)
+                      image.setImageDrawable(Icon(kind))
+                      image.setPadding(dp(14), dp(14), dp(14), dp(14))
+                      ring(image, active)
+                      box.addView(image, LinearLayout.LayoutParams(dp(56), dp(56)))
+                      val t = label(12f)
+                      t.text = name
+                      t.gravity = Gravity.CENTER
+                      val params = LinearLayout.LayoutParams(-2, -2)
+                      params.topMargin = dp(4)
+                      box.addView(t, params)
+                      box.setOnClickListener { action(image) }
+                      return box
+                  }
+
+                  fun row(vararg cells: View) {
+                      val r = LinearLayout(this)
+                      cells.forEach { r.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+                      column.addView(r, LinearLayout.LayoutParams(-1, -2))
+                  }
+
+                  row(
+                      cell("track", "Audio track", false) { sheet.dismiss(); chooseAudio() },
+                      cell("eq", getString(R.string.equalizer), false) { sheet.dismiss(); Sound.equalizer(this, player) },
+                      cell("cast", "Cast", false) {
+                          try {
+                              startActivity(Intent("android.settings.CAST_SETTINGS"))
+                          } catch (e: Exception) {
+                              Toast.makeText(this, "Cast not available", Toast.LENGTH_SHORT).show()
+                          }
+                      },
+                      cell("share", "Share", false) { sheet.dismiss(); share() }
+                  )
+
+                  val isFavorite = favorites().contains(key())
+                  row(
+                      cell(if (isFavorite) "stard" else "star", "Favorite", isFavorite) { image ->
+                          val set = favorites()
+                          val now = if (set.contains(key())) { set.remove(key()); false } else { set.add(key()); true }
+                          getSharedPreferences("favs", MODE_PRIVATE).edit().putStringSet("ids", set).apply()
+                          image.setImageDrawable(Icon(if (now) "stard" else "star"))
+                          ring(image, now)
+                      },
+                      cell("bookmark", "Bookmark", false) { sheet.dismiss(); bookmarks() },
+                      cell("info", "File info", false) { sheet.dismiss(); fileInfo() },
+                      LinearLayout(this)
+                  )
+
+                  heading("Play settings")
+                  row(
+                      cell("ab", "AB Repeat", pointA >= 0) { image ->
+                          if (pointA < 0) {
+                              pointA = maxOf(0L, player.time)
+                              ring(image, true)
+                              Toast.makeText(this, "A  " + clock(pointA), Toast.LENGTH_SHORT).show()
+                          } else if (pointB < 0) {
+                              val end = player.time
+                              if (end > pointA) {
+                                  pointB = end
+                                  player.setTime(pointA)
+                                  Toast.makeText(this, "B  " + clock(pointB), Toast.LENGTH_SHORT).show()
+                              } else {
+                                  Toast.makeText(this, "B > A", Toast.LENGTH_SHORT).show()
+                              }
+                          } else {
+                              pointA = -1L
+                              pointB = -1L
+                              ring(image, false)
+                              Toast.makeText(this, "AB off", Toast.LENGTH_SHORT).show()
+                          }
+                      },
+                      cell("moon", "Night mode", night) { image ->
+                          night = !night
+                          nightView.visibility = if (night) View.VISIBLE else View.GONE
+                          ring(image, night)
+                      },
+                      cell("mirror", "Mirror mode", mirror) { image ->
+                          mirror = !mirror
+                          video.scaleX = if (mirror) -1f else 1f
+                          ring(image, mirror)
+                      },
+                      cell("timer", getString(R.string.sleep), false) { sheet.dismiss(); Sound.sleep(this) }
+                  )
+
+                  heading("Loop")
+                  val kinds = arrayOf("shuffle", "repeat1", "sequence", "noloop")
+                  val pill = LinearLayout(this)
+                  pill.background = shape(Color.argb(60, 255, 255, 255), 28)
+                  val pills = ArrayList<ImageView>()
+                  fun paintPills() {
+                      pills.forEachIndexed { i, v -> v.background = if (i == loopMode) shape(blue, 28) else null }
+                  }
+                  kinds.forEachIndexed { i, k ->
+                      val v = ImageView(this)
+                      v.setImageDrawable(Icon(k))
+                      v.setPadding(dp(14), dp(12), dp(14), dp(12))
+                      v.setOnClickListener {
+                          loopMode = i
+                          getSharedPreferences("look", MODE_PRIVATE).edit().putInt("loop", i).apply()
+                          paintPills()
+                      }
+                      pills.add(v)
+                      pill.addView(v, LinearLayout.LayoutParams(0, dp(52), 1f))
+                  }
+                  paintPills()
+                  column.addView(pill, LinearLayout.LayoutParams(-1, -2))
+
+                  heading("Brightness")
+                  val bright = SeekBar(this)
+                  bright.max = 100
+                  val now = window.attributes.screenBrightness
+                  bright.progress = ((if (now < 0) 0.5f else now) * 100).toInt()
+                  bright.progressTintList = ColorStateList.valueOf(blue)
+                  bright.thumbTintList = ColorStateList.valueOf(pink)
+                  bright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
+                          if (!fromUser) return
+                          val attributes = window.attributes
+                          attributes.screenBrightness = (value / 100f).coerceIn(0.02f, 1f)
+                          window.attributes = attributes
+                      }
+                      override fun onStartTrackingTouch(b: SeekBar) {}
+                      override fun onStopTrackingTouch(b: SeekBar) {}
+                  })
+                  column.addView(bright, LinearLayout.LayoutParams(-1, -2))
+
+                  heading("Decoder")
+                  val decoders = LinearLayout(this)
+                  val hw = label(16f)
+                  val sw = label(16f)
+                  hw.text = "HW Decoder"
+                  sw.text = "SW Decoder"
+                  hw.setPadding(dp(8), dp(8), dp(24), dp(8))
+                  sw.setPadding(dp(8), dp(8), dp(8), dp(8))
+                  fun paintDecoder() {
+                      hw.setTextColor(if (hardware) blue else Color.WHITE)
+                      sw.setTextColor(if (hardware) Color.WHITE else blue)
+                  }
+                  fun chooseDecoder(useHardware: Boolean) {
+                      if (hardware == useHardware) return
+                      hardware = useHardware
+                      getSharedPreferences("look", MODE_PRIVATE).edit().putBoolean("hw", hardware).apply()
+                      paintDecoder()
+                      position = maxOf(0L, player.time)
+                      player.stop()
+                      file?.close()
+                      file = null
+                      open()
+                  }
+                  hw.setOnClickListener { chooseDecoder(true) }
+                  sw.setOnClickListener { chooseDecoder(false) }
+                  paintDecoder()
+                  decoders.addView(hw)
+                  decoders.addView(sw)
+                  column.addView(decoders)
+
+                  val scroll = ScrollView(this)
+                  scroll.addView(column)
+                  sheet.setContentView(scroll)
+                  sheet.window?.let { w ->
+                      w.setBackgroundDrawable(ColorDrawable(Color.argb(240, 18, 18, 40)))
+                      w.decorView.setPadding(0, 0, 0, 0)
+                      w.setGravity(Gravity.BOTTOM)
+                      w.setLayout(-1, -2)
+                  }
+                  sheet.show()
+              }
+
+              private fun share() {
+                  val uri = uris[index]
+                  val send = Intent(Intent.ACTION_SEND)
+                  if (uri.scheme == "content") {
+                      send.type = "video/*"
+                      send.putExtra(Intent.EXTRA_STREAM, uri)
+                      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  } else {
+                      send.type = "text/plain"
+                      send.putExtra(Intent.EXTRA_TEXT, uri.toString())
+                  }
+                  startActivity(Intent.createChooser(send, null))
+              }
+
+              private fun bookmarks() {
+                  val store = getSharedPreferences("marks", MODE_PRIVATE)
+                  val saved = (store.getStringSet(key(), emptySet()) ?: emptySet<String>())
+                      .mapNotNull { it.toLongOrNull() }.sorted()
+                  val names = ArrayList<String>()
+                  names.add("+ " + clock(maxOf(0L, player.time)))
+                  saved.forEach { names.add(clock(it)) }
+                  AlertDialog.Builder(this)
+                      .setTitle("Bookmark")
+                      .setItems(names.toTypedArray()) { _, which ->
+                          if (which == 0) {
+                              val set = HashSet(store.getStringSet(key(), emptySet()) ?: emptySet<String>())
+                              set.add(maxOf(0L, player.time).toString())
+                              store.edit().putStringSet(key(), set).apply()
+                              Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+                          } else {
+                              player.setTime(saved[which - 1])
+                          }
+                      }
+                      .setNeutralButton("Clear") { _, _ -> store.edit().remove(key()).apply() }
+                      .show()
+              }
+
+              private fun fileInfo() {
+                  val uri = uris[index]
+                  val lines = ArrayList<String>()
+                  lines.add(nameOf(uri))
+                  lines.add(clock(maxOf(0L, player.length)))
+                  if (uri.scheme == "content") {
+                      contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                          if (it.moveToFirst()) lines.add(String.format("%.1f MB", it.getLong(0) / 1048576.0))
+                      }
+                      try {
+                          val r = MediaMetadataRetriever()
+                          r.setDataSource(this, uri)
+                          val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                          val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                          if (w != null && h != null) lines.add(w + " x " + h)
+                          r.release()
+                      } catch (e: Exception) {
+                      }
+                  }
+                  AlertDialog.Builder(this)
+                      .setTitle("File info")
+                      .setMessage(lines.joinToString("\n"))
+                      .setPositiveButton("OK", null)
+                      .show()
+              }
+
+              private fun finished() {
+                  if (loopMode == 1 || (loopMode == 0 && uris.size < 2)) {
+                      restart()
+                  } else if (loopMode == 0) {
+                      var next = index
+                      while (next == index) next = (0 until uris.size).random()
+                      saveProgress()
+                      switchTo(next, false)
+                  } else if (loopMode == 2 && index < uris.size - 1) {
+                      saveProgress()
+                      switchTo(index + 1, false)
+                  } else {
+                      finish()
+                  }
+              }
+
+              private fun restart() {
+                  prefs().edit().remove(uris[index].toString()).apply()
+                  position = 0L
+                  ended = false
+                  player.stop()
+                  file?.close()
+                  file = null
+                  open()
               }
 
               private fun pickSubtitle() {
@@ -933,46 +1468,8 @@ jobs:
 
               override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
                   super.onPictureInPictureModeChanged(inPip, config)
-                  controls.visibility = if (inPip) View.GONE else View.VISIBLE
                   info.visibility = View.GONE
-              }
-
-              private fun speedText(value: Float) = String.format("%.1fx", value)
-
-              private fun chooseSpeed() {
-                  val text = label()
-                  text.textSize = 24f
-                  text.gravity = Gravity.CENTER
-                  text.text = speedText(speed)
-                  val bar = SeekBar(this)
-                  bar.max = 39
-                  bar.progress = Math.round(speed * 10) - 1
-                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
-                          speed = (value + 1) / 10f
-                          player.setRate(speed)
-                          text.text = speedText(speed)
-                          speedButton.text = speedText(speed)
-                      }
-                      override fun onStartTrackingTouch(b: SeekBar) {}
-                      override fun onStopTrackingTouch(b: SeekBar) {}
-                  })
-                  val box = LinearLayout(this)
-                  box.orientation = LinearLayout.VERTICAL
-                  box.setPadding(32, 32, 32, 32)
-                  box.addView(text)
-                  box.addView(bar, LinearLayout.LayoutParams(-1, -2))
-                  AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                      .setView(box)
-                      .setNeutralButton("1.0x") { _, _ -> bar.progress = 9 }
-                      .setPositiveButton("OK", null)
-                      .show()
-              }
-
-              override fun onSaveInstanceState(out: Bundle) {
-                  super.onSaveInstanceState(out)
-                  out.putFloat("speed", speed)
-                  out.putString("subtitle", subtitle)
+                  showControls(!inPip)
               }
 
               private fun rotate() {
@@ -980,21 +1477,6 @@ jobs:
                       if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
                           ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                       else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-              }
-
-              private fun setLocked(value: Boolean) {
-                  locked = value
-                  controls.visibility = if (value) View.GONE else View.VISIBLE
-                  unlock.visibility = if (value) View.VISIBLE else View.GONE
-                  handler.removeCallbacks(hideUnlock)
-                  if (value) handler.postDelayed(hideUnlock, 2000)
-              }
-
-              private fun show(text: String) {
-                  info.text = text
-                  info.visibility = View.VISIBLE
-                  handler.removeCallbacks(hideInfo)
-                  handler.postDelayed(hideInfo, 800)
               }
 
               private fun gesture(view: View, e: MotionEvent): Boolean {
@@ -1036,9 +1518,7 @@ jobs:
                       }
                       MotionEvent.ACTION_UP -> {
                           if (mode == 1) player.setTime(target)
-                          if (mode == 0) {
-                              controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                          }
+                          if (mode == 0) showControls(topBar.visibility != View.VISIBLE)
                       }
                   }
                   return true
@@ -1049,36 +1529,74 @@ jobs:
                   if (locked) setLocked(true) else super.onBackPressed()
               }
 
-              override fun onStart() {
-                  super.onStart()
-                  stopService(Intent(this, MusicService::class.java))
-                  player.attachViews(video, null, true, false)
+              private fun saveProgress() {
+                  if (uris.isEmpty()) return
+                  if (player.time > 0) position = player.time
+                  val length = player.length
+                  val key = uris[index].toString()
+                  val store = prefs().edit()
+                  if (ended || (length > 0 && position > length - 5000)) store.remove(key)
+                  else store.putLong(key, position)
+                  store.apply()
+              }
+
+              private fun go(step: Int, save: Boolean = true) {
+                  switchTo(index + step, save)
+              }
+
+              private fun switchTo(next: Int, save: Boolean) {
+                  if (next < 0 || next >= uris.size) return
+                  if (save) saveProgress()
+                  index = next
+                  position = prefs().getLong(uris[index].toString(), 0L)
+                  ended = false
+                  pointA = -1L
+                  pointB = -1L
+                  subtitle = null
                   subtitleAdded = false
-                  val uri = intent.data ?: return finish()
+                  player.stop()
+                  file?.close()
+                  file = null
+                  open()
+              }
+
+              private fun open() {
+                  val uri = uris[index]
                   val media = if (uri.scheme == "content") {
                       file = contentResolver.openFileDescriptor(uri, "r")
                       val descriptor = file?.fileDescriptor ?: return finish()
                       Media(vlc, descriptor)
                   } else Media(vlc, uri)
-                  media.setHWDecoderEnabled(true, false)
+                  media.setHWDecoderEnabled(hardware, false)
                   media.addOption(":start-time=" + position / 1000)
                   player.media = media
                   media.release()
                   Sound.apply(this, player)
                   player.play()
+                  titleView.text = nameOf(uri)
+              }
+
+              override fun onSaveInstanceState(out: Bundle) {
+                  super.onSaveInstanceState(out)
+                  out.putFloat("speed", speed)
+                  out.putString("subtitle", subtitle)
+                  out.putInt("index", index)
+              }
+
+              override fun onStart() {
+                  super.onStart()
+                  if (uris.isEmpty()) return finish()
+                  stopService(Intent(this, MusicService::class.java))
+                  player.attachViews(video, null, true, false)
+                  subtitleAdded = false
+                  open()
                   handler.post(tick)
               }
 
               override fun onStop() {
                   super.onStop()
                   handler.removeCallbacks(tick)
-                  if (player.time > 0) position = player.time
-                  val length = player.length
-                  val store = getSharedPreferences("resume", MODE_PRIVATE).edit()
-                  val key = intent.data.toString()
-                  if (ended || (length > 0 && position > length - 5000)) store.remove(key)
-                  else store.putLong(key, position)
-                  store.apply()
+                  saveProgress()
                   player.stop()
                   player.detachViews()
                   file?.close()
@@ -1982,6 +2500,254 @@ jobs:
                       extractor.release()
                   }
               }
+          }
+          END_OF_FILE
+          mkdir -p src/main/java/com/crk/player
+          cat > src/main/java/com/crk/player/Icon.kt <<'END_OF_FILE'
+          package com.crk.player
+
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.ColorFilter
+          import android.graphics.Paint
+          import android.graphics.Path
+          import android.graphics.PixelFormat
+          import android.graphics.RectF
+          import android.graphics.drawable.Drawable
+
+          // Simple white icons drawn in code on a 24 x 24 grid.
+          class Icon(private val kind: String) : Drawable() {
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val box = RectF()
+
+              private fun fill() { paint.style = Paint.Style.FILL }
+              private fun line() { paint.style = Paint.Style.STROKE }
+
+              private fun triangle(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+                  val p = Path()
+                  p.moveTo(x1, y1)
+                  p.lineTo(x2, y2)
+                  p.lineTo(x3, y3)
+                  p.close()
+                  c.drawPath(p, paint)
+              }
+
+              private fun speaker(c: Canvas) {
+                  val p = Path()
+                  p.moveTo(4f, 9f)
+                  p.lineTo(8f, 9f)
+                  p.lineTo(13f, 5f)
+                  p.lineTo(13f, 19f)
+                  p.lineTo(8f, 15f)
+                  p.lineTo(4f, 15f)
+                  p.close()
+                  fill()
+                  c.drawPath(p, paint)
+              }
+
+              private fun shackle(c: Canvas, left: Float, bottom: Float) {
+                  val p = Path()
+                  p.moveTo(left, bottom)
+                  p.lineTo(left, 8f)
+                  p.arcTo(RectF(left, 4f, left + 8f, 12f), 180f, 180f)
+                  p.lineTo(left + 8f, 11f)
+                  line()
+                  c.drawPath(p, paint)
+              }
+
+              private fun star(c: Canvas, filled: Boolean) {
+                  val p = Path()
+                  for (i in 0 until 10) {
+                      val r = if (i % 2 == 0) 9.5 else 4.2
+                      val a = Math.toRadians(-90.0 + 36.0 * i)
+                      val x = (12 + r * Math.cos(a)).toFloat()
+                      val y = (12.8 + r * Math.sin(a)).toFloat()
+                      if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                  }
+                  p.close()
+                  if (filled) fill() else line()
+                  c.drawPath(p, paint)
+              }
+
+              override fun draw(c: Canvas) {
+                  val size = minOf(bounds.width(), bounds.height()).toFloat()
+                  c.save()
+                  c.translate(bounds.exactCenterX() - size / 2, bounds.exactCenterY() - size / 2)
+                  c.scale(size / 24f, size / 24f)
+                  paint.color = Color.WHITE
+                  paint.strokeWidth = 2f
+                  paint.strokeCap = Paint.Cap.ROUND
+                  paint.strokeJoin = Paint.Join.ROUND
+                  when (kind) {
+                      "play" -> { fill(); triangle(c, 8f, 5f, 19f, 12f, 8f, 19f) }
+                      "pause" -> { fill(); c.drawRect(6f, 5f, 10f, 19f, paint); c.drawRect(14f, 5f, 18f, 19f, paint) }
+                      "next" -> { fill(); triangle(c, 6f, 5f, 16f, 12f, 6f, 19f); c.drawRect(17f, 5f, 19.5f, 19f, paint) }
+                      "prev" -> { fill(); triangle(c, 18f, 5f, 8f, 12f, 18f, 19f); c.drawRect(4.5f, 5f, 7f, 19f, paint) }
+                      "back" -> {
+                          line()
+                          c.drawLine(20f, 12f, 5f, 12f, paint)
+                          c.drawLine(5f, 12f, 11f, 6f, paint)
+                          c.drawLine(5f, 12f, 11f, 18f, paint)
+                      }
+                      "lock" -> {
+                          fill(); box.set(5f, 11f, 19f, 21f); c.drawRoundRect(box, 2f, 2f, paint)
+                          shackle(c, 8f, 11f)
+                      }
+                      "unlock" -> {
+                          fill(); box.set(5f, 11f, 19f, 21f); c.drawRoundRect(box, 2f, 2f, paint)
+                          shackle(c, 11f, 11f)
+                      }
+                      "volume" -> {
+                          speaker(c)
+                          line()
+                          box.set(9f, 7f, 19f, 17f); c.drawArc(box, -45f, 90f, false, paint)
+                          box.set(7f, 4f, 23f, 20f); c.drawArc(box, -45f, 90f, false, paint)
+                      }
+                      "mute" -> {
+                          speaker(c)
+                          line()
+                          c.drawLine(16f, 9f, 22f, 15f, paint)
+                          c.drawLine(22f, 9f, 16f, 15f, paint)
+                      }
+                      "rotate" -> {
+                          line()
+                          box.set(4f, 4f, 20f, 20f); c.drawArc(box, 40f, 290f, false, paint)
+                          box.set(9.5f, 8f, 14.5f, 16f); c.drawRoundRect(box, 1f, 1f, paint)
+                      }
+                      "cc" -> {
+                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 3f, 3f, paint)
+                          fill(); paint.textSize = 8f; paint.textAlign = Paint.Align.CENTER
+                          paint.isFakeBoldText = true
+                          c.drawText("CC", 12f, 14.8f, paint)
+                          paint.isFakeBoldText = false
+                      }
+                      "track" -> {
+                          line(); box.set(5f, 3f, 19f, 17f); c.drawArc(box, 180f, 180f, false, paint)
+                          fill()
+                          box.set(4f, 12f, 8f, 19f); c.drawRoundRect(box, 1.5f, 1.5f, paint)
+                          box.set(16f, 12f, 20f, 19f); c.drawRoundRect(box, 1.5f, 1.5f, paint)
+                      }
+                      "ratio" -> {
+                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 2f, 2f, paint)
+                          val p = Path()
+                          p.moveTo(6f, 11f); p.lineTo(6f, 8f); p.lineTo(9f, 8f)
+                          p.moveTo(18f, 13f); p.lineTo(18f, 16f); p.lineTo(15f, 16f)
+                          c.drawPath(p, paint)
+                      }
+                      "pip" -> {
+                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 2f, 2f, paint)
+                          fill(); box.set(12f, 12f, 19f, 17f); c.drawRoundRect(box, 1f, 1f, paint)
+                      }
+                      "eq" -> {
+                          line()
+                          c.drawLine(7f, 4f, 7f, 20f, paint)
+                          c.drawLine(12f, 4f, 12f, 20f, paint)
+                          c.drawLine(17f, 4f, 17f, 20f, paint)
+                          fill()
+                          c.drawCircle(7f, 9f, 2.6f, paint)
+                          c.drawCircle(12f, 15f, 2.6f, paint)
+                          c.drawCircle(17f, 8f, 2.6f, paint)
+                      }
+                      "share" -> {
+                          line()
+                          val p = Path()
+                          p.moveTo(13f, 5f); p.lineTo(5f, 5f); p.lineTo(5f, 19f); p.lineTo(19f, 19f); p.lineTo(19f, 12f)
+                          c.drawPath(p, paint)
+                          c.drawLine(11f, 13f, 20f, 4f, paint)
+                          val h = Path()
+                          h.moveTo(14f, 4f); h.lineTo(20f, 4f); h.lineTo(20f, 10f)
+                          c.drawPath(h, paint)
+                      }
+                      "star" -> star(c, false)
+                      "stard" -> star(c, true)
+                      "bookmark" -> {
+                          line()
+                          val p = Path()
+                          p.moveTo(7f, 4f); p.lineTo(17f, 4f); p.lineTo(17f, 20f); p.lineTo(12f, 16f); p.lineTo(7f, 20f)
+                          p.close()
+                          c.drawPath(p, paint)
+                      }
+                      "ab" -> {
+                          line(); box.set(4f, 7f, 20f, 17f); c.drawRoundRect(box, 3f, 3f, paint)
+                          fill(); paint.textSize = 6f; paint.textAlign = Paint.Align.CENTER
+                          c.drawText("A", 6f, 6f, paint)
+                          c.drawText("B", 18f, 22f, paint)
+                      }
+                      "moon" -> {
+                          val a = Path(); a.addCircle(12f, 12f, 8f, Path.Direction.CW)
+                          val b = Path(); b.addCircle(16.5f, 9f, 7f, Path.Direction.CW)
+                          a.op(b, Path.Op.DIFFERENCE)
+                          fill(); c.drawPath(a, paint)
+                      }
+                      "mirror" -> {
+                          line()
+                          c.drawLine(12f, 3f, 12f, 21f, paint)
+                          val l = Path(); l.moveTo(9f, 8f); l.lineTo(9f, 18f); l.lineTo(3f, 18f); l.close()
+                          val r = Path(); r.moveTo(15f, 8f); r.lineTo(15f, 18f); r.lineTo(21f, 18f); r.close()
+                          c.drawPath(l, paint); c.drawPath(r, paint)
+                      }
+                      "timer" -> {
+                          line(); c.drawCircle(12f, 13f, 8f, paint)
+                          c.drawLine(12f, 13f, 12f, 8.5f, paint)
+                          c.drawLine(12f, 13f, 15f, 15f, paint)
+                          c.drawLine(9.5f, 3f, 14.5f, 3f, paint)
+                      }
+                      "shuffle" -> {
+                          line()
+                          val a = Path(); a.moveTo(3f, 7f); a.lineTo(8f, 7f); a.lineTo(15f, 17f); a.lineTo(19f, 17f)
+                          val b = Path(); b.moveTo(3f, 17f); b.lineTo(8f, 17f); b.lineTo(15f, 7f); b.lineTo(19f, 7f)
+                          c.drawPath(a, paint); c.drawPath(b, paint)
+                          val h1 = Path(); h1.moveTo(17f, 14f); h1.lineTo(20f, 17f); h1.lineTo(17f, 20f)
+                          val h2 = Path(); h2.moveTo(17f, 4f); h2.lineTo(20f, 7f); h2.lineTo(17f, 10f)
+                          c.drawPath(h1, paint); c.drawPath(h2, paint)
+                      }
+                      "repeat1" -> {
+                          line(); box.set(3f, 6f, 21f, 18f); c.drawRoundRect(box, 5f, 5f, paint)
+                          fill(); paint.textSize = 9f; paint.textAlign = Paint.Align.CENTER; paint.isFakeBoldText = true
+                          c.drawText("1", 12f, 15.2f, paint)
+                          paint.isFakeBoldText = false
+                      }
+                      "sequence" -> {
+                          line()
+                          c.drawLine(3f, 7f, 13f, 7f, paint)
+                          c.drawLine(3f, 12f, 13f, 12f, paint)
+                          c.drawLine(3f, 17f, 10f, 17f, paint)
+                          c.drawLine(18f, 5f, 18f, 17f, paint)
+                          val h = Path(); h.moveTo(15f, 14f); h.lineTo(18f, 17f); h.lineTo(21f, 14f)
+                          c.drawPath(h, paint)
+                      }
+                      "noloop" -> {
+                          line(); box.set(3f, 6f, 21f, 18f); c.drawRoundRect(box, 5f, 5f, paint)
+                          c.drawLine(4f, 21f, 20f, 3f, paint)
+                      }
+                      "info" -> {
+                          line(); c.drawCircle(12f, 12f, 9f, paint)
+                          c.drawLine(12f, 11f, 12f, 17f, paint)
+                          fill(); c.drawCircle(12f, 7.6f, 1.3f, paint)
+                      }
+                      "cast" -> {
+                          line()
+                          val p = Path()
+                          p.moveTo(3f, 8f); p.lineTo(3f, 5f); p.lineTo(21f, 5f); p.lineTo(21f, 19f); p.lineTo(14f, 19f)
+                          c.drawPath(p, paint)
+                          box.set(-2f, 14f, 8f, 24f); c.drawArc(box, -90f, 90f, false, paint)
+                          box.set(-7f, 9f, 13f, 29f); c.drawArc(box, -90f, 90f, false, paint)
+                          fill(); c.drawCircle(4f, 18f, 1.5f, paint)
+                      }
+                      "more" -> {
+                          fill()
+                          c.drawCircle(12f, 5f, 2f, paint)
+                          c.drawCircle(12f, 12f, 2f, paint)
+                          c.drawCircle(12f, 19f, 2f, paint)
+                      }
+                  }
+                  c.restore()
+              }
+
+              override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+              override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
+              @Deprecated("Deprecated in Java")
+              override fun getOpacity() = PixelFormat.TRANSLUCENT
           }
           END_OF_FILE
       - name: Add app icon
