@@ -18,2738 +18,571 @@ jobs:
           gradle-version: '8.7'
       - name: Create app files
         run: |
-          cat > settings.gradle <<'END_OF_FILE'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = "CRKPlayer"
-          END_OF_FILE
-          cat > gradle.properties <<'END_OF_FILE'
-          android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx2g
-          END_OF_FILE
-          cat > build.gradle <<'END_OF_FILE'
-          plugins {
-              id "com.android.application" version "8.5.2"
-              id "org.jetbrains.kotlin.android" version "1.9.24"
-          }
-          android {
-              namespace "com.crk.player"
-              compileSdk 34
-              defaultConfig {
-                  applicationId "com.crk.player"
-                  minSdk 24
-                  targetSdk 34
-                  versionCode 12
-                  versionName "1.2"
-                  ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
-              }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-              kotlinOptions { jvmTarget = "17" }
-          }
-          dependencies {
-              implementation "org.videolan.android:libvlc-all:3.6.0"
-          }
-          END_OF_FILE
-          mkdir -p src/main
-          cat > src/main/AndroidManifest.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-              <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.INTERNET" />
-              <application android:supportsRtl="true" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <activity android:name=".PlayerActivity" android:supportsPictureInPicture="true" android:exported="false"
-                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-                  <service android:name=".MusicService" android:exported="false"
-                      android:foregroundServiceType="mediaPlayback" />
-              </application>
-          </manifest>
-          END_OF_FILE
-          mkdir -p src/main/res/values
-          cat > src/main/res/values/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="app_name">CRK Player</string>
-              <string name="search">Search</string>
-              <string name="videos">Videos</string>
-              <string name="folders">Folders</string>
-              <string name="music">Music</string>
-              <string name="about">About</string>
-              <string name="language">Language</string>
-              <string name="video_count">%1$d videos</string>
-              <string name="private_title">Private</string>
-              <string name="set_pin">Set a new PIN</string>
-              <string name="enter_pin">Enter PIN</string>
-              <string name="pin_digits">4+ digits</string>
-              <string name="pin_short">PIN needs 4 or more digits</string>
-              <string name="wrong_pin">Wrong PIN</string>
-              <string name="hide">Hide in Private folder</string>
-              <string name="unhide">Unhide</string>
-              <string name="cancel">Cancel</string>
-              <string name="equalizer">Equalizer</string>
-              <string name="sleep">Sleep timer</string>
-              <string name="presets">Presets</string>
-              <string name="off">Off</string>
-              <string name="subtitle">Subtitle</string>
-              <string name="floating">Floating</string>
-              <string name="allow">Please allow access</string>
-              <string name="no_videos">No videos found</string>
-              <string name="play_error">This video could not be played</string>
-              <string name="play_link">Play from link</string>
-              <string name="extract">Extract audio</string>
-              <string name="extracting">Extracting audio…</string>
-              <string name="saved">Saved in Music/CRK Player</string>
-              <string name="not_supported">Audio could not be extracted from this video</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-hi
-          cat > src/main/res/values-hi/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">खोजें</string>
-              <string name="videos">वीडियो</string>
-              <string name="folders">फ़ोल्डर</string>
-              <string name="music">संगीत</string>
-              <string name="about">जानकारी</string>
-              <string name="language">भाषा</string>
-              <string name="video_count">%1$d वीडियो</string>
-              <string name="private_title">निजी</string>
-              <string name="set_pin">नया PIN बनाएँ</string>
-              <string name="enter_pin">PIN डालें</string>
-              <string name="pin_digits">4+ अंक</string>
-              <string name="pin_short">PIN में कम से कम 4 अंक हों</string>
-              <string name="wrong_pin">गलत PIN</string>
-              <string name="hide">निजी फ़ोल्डर में छिपाएँ</string>
-              <string name="unhide">वापस दिखाएँ</string>
-              <string name="cancel">रद्द करें</string>
-              <string name="equalizer">इक्वलाइज़र</string>
-              <string name="sleep">स्लीप टाइमर</string>
-              <string name="presets">प्रीसेट</string>
-              <string name="off">बंद</string>
-              <string name="subtitle">सबटाइटल</string>
-              <string name="floating">फ़्लोटिंग</string>
-              <string name="allow">कृपया अनुमति दें</string>
-              <string name="no_videos">कोई वीडियो नहीं मिला</string>
-              <string name="play_error">यह वीडियो नहीं चल पाया</string>
-              <string name="play_link">लिंक से चलाएँ</string>
-              <string name="extract">ऑडियो निकालें</string>
-              <string name="extracting">ऑडियो निकाला जा रहा है…</string>
-              <string name="saved">Music/CRK Player में सेव हो गया</string>
-              <string name="not_supported">इस वीडियो से ऑडियो नहीं निकल पाया</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/MainActivity.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.Manifest
-          import android.app.Activity
-          import android.app.AlertDialog
-          import android.content.Context
-          import android.text.InputType
-          import java.security.MessageDigest
-          import android.graphics.Color
-          import android.graphics.drawable.GradientDrawable
-          import android.text.Editable
-          import android.text.TextUtils
-          import android.text.TextWatcher
-          import android.widget.EditText
-          import android.widget.GridView
-          import android.content.ContentUris
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.graphics.Bitmap
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.provider.MediaStore
-          import android.util.LruCache
-          import android.util.Size
-          import android.view.Gravity
-          import android.view.View
-          import android.view.ViewGroup
-          import android.widget.BaseAdapter
-          import android.widget.ImageView
-          import android.widget.LinearLayout
-          import android.widget.TextView
-          import android.widget.Toast
-          import java.util.concurrent.Executors
-
-          class Video(val id: Long, val uri: Uri, val name: String, val folderId: String, val folder: String, val duration: Long)
-
-          class MainActivity : Activity() {
-              private val dark = Color.parseColor("#0B0B22")
-              private val card = Color.parseColor("#17173A")
-              private val blue = Color.parseColor("#22D3EE")
-              private val pink = Color.parseColor("#E040FB")
-              private val grey = Color.parseColor("#9A9AC0")
-
-              private lateinit var grid: GridView
-              private lateinit var heading: TextView
-              private lateinit var search: EditText
-              private lateinit var viewButton: TextView
-              private val tabs = mutableListOf<TextView>()
-              private lateinit var mini: LinearLayout
-              private lateinit var miniName: TextView
-              private lateinit var miniPlay: TextView
-              private var songs = listOf<Song>()
-              private val audioPermission =
-                  if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-                  else Manifest.permission.READ_EXTERNAL_STORAGE
-              private var videos = listOf<Video>()
-              private var openFolder: String? = null
-              private var tab = 0
-              private var asGrid = true
-              private var query = ""
-              private var secret = false
-              private var playingSecret = false
-              private var favOnly = false
-              private val worker = Executors.newFixedThreadPool(2)
-              private val cache = LruCache<Long, Bitmap>(80)
-              private val permission =
-                  if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
-                  else Manifest.permission.READ_EXTERNAL_STORAGE
-
-              override fun attachBaseContext(base: Context) {
-                  super.attachBaseContext(Lang.wrap(base))
-              }
-
-              private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-              private fun round(color: Int, radius: Int) = GradientDrawable().apply {
-                  setColor(color)
-                  cornerRadius = dp(radius).toFloat()
-              }
-
-              private fun text(value: String, size: Float, color: Int) = TextView(this).apply {
-                  text = value
-                  textSize = size
-                  setTextColor(color)
-              }
-
-              private fun button(value: String, action: () -> Unit) = text(value, 20f, Color.WHITE).apply {
-                  gravity = Gravity.CENTER
-                  setPadding(dp(12), dp(8), dp(12), dp(8))
-                  setOnClickListener { action() }
-              }
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  window.statusBarColor = dark
-                  window.navigationBarColor = card
-                  openFolder = savedInstanceState?.getString("folder")
-                  tab = savedInstanceState?.getInt("tab") ?: 0
-                  asGrid = getSharedPreferences("look", MODE_PRIVATE).getBoolean("grid", true)
-
-                  val page = LinearLayout(this)
-                  page.orientation = LinearLayout.VERTICAL
-                  page.fitsSystemWindows = true
-                  page.setBackgroundColor(dark)
-
-                  val top = LinearLayout(this)
-                  top.gravity = Gravity.CENTER_VERTICAL
-                  top.setPadding(dp(16), dp(10), dp(8), dp(10))
-                  heading = text("CRK Player", 22f, Color.WHITE)
-                  heading.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                  heading.maxLines = 1
-                  heading.ellipsize = TextUtils.TruncateAt.END
-                  top.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-                  val star = button("\u2606") { }
-                  star.setOnClickListener {
-                      favOnly = !favOnly
-                      star.text = if (favOnly) "\u2605" else "\u2606"
-                      showList()
-                  }
-                  top.addView(star)
-                  top.addView(button("\uD83D\uDD17") { askLink() })
-                  top.addView(button("\uD83D\uDD12") { askPin() })
-                  top.addView(button("\uD83D\uDD0D") { toggleSearch() })
-                  viewButton = button("") {
-                      asGrid = !asGrid
-                      getSharedPreferences("look", MODE_PRIVATE).edit().putBoolean("grid", asGrid).apply()
-                      showList()
-                  }
-                  top.addView(viewButton)
-                  page.addView(top)
-
-                  val line = View(this)
-                  line.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(blue, pink))
-                  page.addView(line, LinearLayout.LayoutParams(-1, dp(3)))
-
-                  search = EditText(this)
-                  search.hint = getString(R.string.search)
-                  search.setSingleLine()
-                  search.setTextColor(Color.WHITE)
-                  search.setHintTextColor(grey)
-                  search.background = round(card, 24)
-                  search.setPadding(dp(18), dp(10), dp(18), dp(10))
-                  search.visibility = View.GONE
-                  search.addTextChangedListener(object : TextWatcher {
-                      override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                      override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                      override fun afterTextChanged(s: Editable?) {
-                          query = s.toString().trim()
-                          showList()
-                      }
-                  })
-                  page.addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(8), dp(12), 0) })
-
-                  grid = GridView(this)
-                  grid.horizontalSpacing = dp(10)
-                  grid.verticalSpacing = dp(10)
-                  grid.setPadding(dp(10), dp(10), dp(10), dp(10))
-                  grid.clipToPadding = false
-                  page.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-
-                  mini = LinearLayout(this)
-                  mini.gravity = Gravity.CENTER_VERTICAL
-                  mini.background = round(Color.parseColor("#26265A"), 14)
-                  mini.setPadding(dp(14), dp(2), dp(4), dp(2))
-                  miniName = text("", 14f, Color.WHITE)
-                  miniName.maxLines = 1
-                  miniName.ellipsize = TextUtils.TruncateAt.END
-                  mini.addView(miniName, LinearLayout.LayoutParams(0, -2, 1f))
-                  mini.addView(button("\u23EE") { music("previous") })
-                  miniPlay = button("\u23EF") { music("toggle") }
-                  mini.addView(miniPlay)
-                  mini.addView(button("\u23ED") { music("next") })
-                  mini.addView(button("\u2699") { soundMenu() })
-                  mini.addView(button("\u2715") { music("stop") })
-                  page.addView(mini, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(8), 0, dp(8), dp(6)) })
-
-                  val bottom = LinearLayout(this)
-                  bottom.setBackgroundColor(card)
-                  listOf("\u25B6\n" + getString(R.string.videos), "\uD83D\uDCC1\n" + getString(R.string.folders),
-                      "\u266B\n" + getString(R.string.music), "\u2139\n" + getString(R.string.about)).forEachIndexed { index, name ->
-                      val item = button(name) {
-                          if (index == 3) showAbout() else {
-                              secret = false
-                              tab = index
-                              openFolder = null
-                              if (index == 2) openMusic()
-                              showList()
-                          }
-                      }
-                      item.textSize = 13f
-                      tabs.add(item)
-                      bottom.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
-                  }
-                  page.addView(bottom)
-                  setContentView(page)
-
-                  if (allowed()) loadVideos() else requestPermissions(arrayOf(permission), 1)
-                  if (tab == 2 && audioAllowed()) loadSongs()
-              }
-
-              private fun audioAllowed() = checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
-
-              private fun openMusic() {
-                  val needed = mutableListOf<String>()
-                  if (!audioAllowed()) needed.add(audioPermission)
-                  if (Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                      needed.add(Manifest.permission.POST_NOTIFICATIONS)
-                  if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 3)
-                  if (audioAllowed()) loadSongs()
-              }
-
-              private fun loadSongs() {
-                  val found = mutableListOf<Song>()
-                  val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                  val columns = arrayOf("_id", "_display_name", "artist", "duration")
-                  contentResolver.query(base, columns, "is_music != 0", null, "_display_name COLLATE NOCASE")?.use { c ->
-                      while (c.moveToNext()) {
-                          found.add(Song(ContentUris.withAppendedId(base, c.getLong(0)), c.getString(1) ?: "Song",
-                              c.getString(2) ?: "", c.getLong(3)))
-                      }
-                  }
-                  songs = found
-              }
-
-              private fun music(action: String) {
-                  val intent = Intent(this, MusicService::class.java).setAction(action)
-                  if (action == "play" && Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
-                  else startService(intent)
-              }
-
-              private fun hidden(): Set<String> =
-                  getSharedPreferences("private", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet()
-
-              private fun setHidden(video: Video, hide: Boolean) {
-                  val ids = HashSet(hidden())
-                  if (hide) ids.add(video.id.toString()) else ids.remove(video.id.toString())
-                  getSharedPreferences("private", MODE_PRIVATE).edit().putStringSet("ids", ids).apply()
-                  showList()
-              }
-
-              private fun hash(pin: String) = MessageDigest.getInstance("SHA-256")
-                  .digest(pin.toByteArray()).joinToString("") { "%02x".format(it) }
-
-              private fun askPin() {
-                  val store = getSharedPreferences("private", MODE_PRIVATE)
-                  val saved = store.getString("pin", null)
-                  val input = EditText(this)
-                  input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                  input.hint = getString(R.string.pin_digits)
-                  AlertDialog.Builder(this)
-                      .setTitle(if (saved == null) R.string.set_pin else R.string.enter_pin)
-                      .setView(input)
-                      .setPositiveButton("OK") { _, _ ->
-                          val pin = input.text.toString()
-                          if (saved == null && pin.length < 4) {
-                              Toast.makeText(this, R.string.pin_short, Toast.LENGTH_SHORT).show()
-                          } else if (saved != null && saved != hash(pin)) {
-                              Toast.makeText(this, R.string.wrong_pin, Toast.LENGTH_SHORT).show()
-                          } else {
-                              if (saved == null) store.edit().putString("pin", hash(pin)).apply()
-                              secret = true
-                              tab = 0
-                              openFolder = null
-                              search.setText("")
-                              showList()
-                          }
-                      }
-                      .setNegativeButton(R.string.cancel, null)
-                      .show()
-              }
-
-              private fun askHide(video: Video) {
-                  val actions = mutableListOf(getString(if (secret) R.string.unhide else R.string.hide))
-                  if (Build.VERSION.SDK_INT >= 29) actions.add(getString(R.string.extract))
-                  AlertDialog.Builder(this)
-                      .setTitle(video.name)
-                      .setItems(actions.toTypedArray()) { _, which ->
-                          if (which == 0) setHidden(video, !secret) else extract(video)
-                      }
-                      .show()
-              }
-
-              private fun extract(video: Video) {
-                  Toast.makeText(this, R.string.extracting, Toast.LENGTH_SHORT).show()
-                  Thread {
-                      val ok = Extract.audio(applicationContext, video.uri, video.name)
-                      runOnUiThread {
-                          Toast.makeText(this, if (ok) R.string.saved else R.string.not_supported, Toast.LENGTH_LONG).show()
-                      }
-                  }.start()
-              }
-
-              private fun askLink() {
-                  val input = EditText(this)
-                  input.hint = "https://"
-                  input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                  AlertDialog.Builder(this)
-                      .setTitle(R.string.play_link)
-                      .setView(input)
-                      .setPositiveButton("OK") { _, _ ->
-                          val link = Uri.parse(input.text.toString().trim())
-                          if (link.scheme?.lowercase() in listOf("http", "https", "rtsp")) {
-                              startActivity(Intent(this, PlayerActivity::class.java).setData(link))
-                          }
-                      }
-                      .setNegativeButton(R.string.cancel, null)
-                      .show()
-              }
-
-              override fun onStop() {
-                  super.onStop()
-                  if (secret && !playingSecret) {
-                      secret = false
-                      showList()
-                  }
-              }
-
-              private fun soundMenu() {
-                  AlertDialog.Builder(this)
-                      .setItems(arrayOf(getString(R.string.equalizer), getString(R.string.sleep))) { _, which ->
-                          if (which == 1) Sound.sleep(this)
-                          else MusicService.active?.let { Sound.equalizer(this, it) }
-                      }
-                      .show()
-              }
-
-              private fun showMini() {
-                  mini.visibility = if (MusicService.now == null) View.GONE else View.VISIBLE
-                  miniName.text = MusicService.now ?: ""
-                  miniPlay.text = if (MusicService.playing) "\u23F8" else "\u25B6"
-              }
-
-              override fun onResume() {
-                  super.onResume()
-                  playingSecret = false
-                  MusicService.changed = { showMini() }
-                  showMini()
-              }
-
-              override fun onPause() {
-                  super.onPause()
-                  MusicService.changed = null
-              }
-
-              private fun showAbout() {
-                  AlertDialog.Builder(this)
-                      .setTitle("CRK Player")
-                      .setMessage("This app uses libVLC by VideoLAN, licensed under LGPL 2.1 or later.\n\n" +
-                          "License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\n\n" +
-                          "libVLC source: https://code.videolan.org/videolan/libvlcjni\n\n" +
-                          "App source: https://github.com/vikasgurjar7253-star/CRK-Palyer")
-                      .setPositiveButton("OK", null)
-                      .setNeutralButton(R.string.language) { _, _ -> Lang.choose(this) }
-                      .show()
-              }
-
-              override fun onSaveInstanceState(out: Bundle) {
-                  super.onSaveInstanceState(out)
-                  out.putString("folder", openFolder)
-                  out.putInt("tab", tab)
-              }
-
-              private fun toggleSearch() {
-                  if (search.visibility == View.VISIBLE) {
-                      search.setText("")
-                      search.visibility = View.GONE
-                  } else {
-                      search.visibility = View.VISIBLE
-                      search.requestFocus()
-                  }
-              }
-
-              private fun allowed() = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-
-              override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
-                  super.onRequestPermissionsResult(code, permissions, results)
-                  if (code == 3) {
-                      if (audioAllowed()) loadSongs()
-                      showList()
-                      return
-                  }
-                  if (allowed()) loadVideos()
-                  else Toast.makeText(this, R.string.allow, Toast.LENGTH_LONG).show()
-              }
-
-              private fun loadVideos() {
-                  val found = mutableListOf<Video>()
-                  val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                  val columns = arrayOf("_id", "_display_name", "bucket_id", "bucket_display_name", "duration")
-                  contentResolver.query(base, columns, null, null, "date_added DESC")?.use { c ->
-                      while (c.moveToNext()) {
-                          val id = c.getLong(0)
-                          found.add(Video(id, ContentUris.withAppendedId(base, id), c.getString(1) ?: "Video",
-                              c.getString(2) ?: "", c.getString(3) ?: "Storage", c.getLong(4)))
-                      }
-                  }
-                  videos = found
-                  if (found.isEmpty()) Toast.makeText(this, R.string.no_videos, Toast.LENGTH_LONG).show()
-                  showList()
-              }
-
-              private fun clock(ms: Long): String {
-                  val s = ms / 1000
-                  return if (s >= 3600) String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-                  else String.format("%d:%02d", s / 60, s % 60)
-              }
-
-              private fun showList() {
-                  val folder = openFolder
-                  val folderView = tab == 1 && folder == null
-                  val wide = resources.configuration.screenWidthDp
-                  grid.numColumns = if (asGrid && tab != 2) maxOf(2, wide / 180) else 1
-                  viewButton.text = if (asGrid) "\u2630" else "\u25A6"
-                  val ids = hidden()
-                  val favs = getSharedPreferences("favs", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet<String>()
-                  val visible = videos.filter {
-                      ids.contains(it.id.toString()) == secret && (!favOnly || favs.contains(it.uri.toString()))
-                  }
-                  grid.onItemLongClickListener = null
-                  heading.text = if (secret) getString(R.string.private_title) else if (folder == null) "CRK Player"
-                      else videos.firstOrNull { it.folderId == folder }?.folder ?: "CRK Player"
-                  tabs.forEachIndexed { index, item -> item.setTextColor(if (index == tab) blue else grey) }
-
-                  if (tab == 2) {
-                      val shown = songs.filter { it.name.contains(query, true) || it.artist.contains(query, true) }
-                      grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) + "  " + it.artist },
-                          shown.map { null }, false)
-                      grid.setOnItemClickListener { _, _, position, _ ->
-                          MusicService.songs = shown
-                          MusicService.index = position
-                          music("play")
-                      }
-                  } else if (folderView) {
-                      val folders = visible.groupBy { it.folderId }.values
-                          .filter { it[0].folder.contains(query, true) }
-                      grid.adapter = Cards(folders.map { it[0].folder }, folders.map { getString(R.string.video_count, it.size) },
-                          folders.map { it[0] })
-                      grid.setOnItemClickListener { _, _, position, _ ->
-                          openFolder = folders[position][0].folderId
-                          search.setText("")
-                          showList()
-                      }
-                  } else {
-                      val shown = visible.filter { (folder == null || it.folderId == folder) && it.name.contains(query, true) }
-                      grid.adapter = Cards(shown.map { it.name }, shown.map { clock(it.duration) }, shown)
-                      grid.setOnItemClickListener { _, _, position, _ ->
-                          playingSecret = secret
-                          val chosen = shown[position]
-                          val same = shown.filter { it.folderId == chosen.folderId }
-                          startActivity(Intent(this, PlayerActivity::class.java).setData(chosen.uri)
-                              .putExtra("uris", same.map { it.uri.toString() }.toTypedArray())
-                              .putExtra("index", same.indexOf(chosen)))
-                      }
-                      grid.setOnItemLongClickListener { _, _, position, _ ->
-                          askHide(shown[position])
-                          true
-                      }
-                  }
-              }
-
-              inner class Cards(
-                  private val names: List<String>,
-                  private val details: List<String>,
-                  private val pictures: List<Video?>,
-                  private val tiles: Boolean = asGrid
-              ) : BaseAdapter() {
-                  override fun getCount() = names.size
-                  override fun getItem(position: Int): Any = names[position]
-                  override fun getItemId(position: Int) = position.toLong()
-
-                  override fun getView(position: Int, old: View?, parent: ViewGroup): View {
-                      val box = LinearLayout(this@MainActivity)
-                      box.orientation = if (tiles) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                      box.gravity = Gravity.CENTER_VERTICAL
-                      box.background = round(card, 14)
-                      box.setPadding(dp(8), dp(8), dp(8), dp(8))
-
-                      val image = ImageView(this@MainActivity)
-                      image.scaleType = ImageView.ScaleType.CENTER_CROP
-                      image.background = round(Color.parseColor("#26265A"), 10)
-                      image.clipToOutline = true
-                      box.addView(image, LinearLayout.LayoutParams(if (tiles) -1 else dp(120), dp(if (tiles) 100 else 70)))
-
-                      val words = LinearLayout(this@MainActivity)
-                      words.orientation = LinearLayout.VERTICAL
-                      words.setPadding(dp(if (tiles) 2 else 12), dp(6), dp(2), 0)
-                      val name = text(names[position], 14f, Color.WHITE)
-                      name.setLines(2)
-                      name.ellipsize = TextUtils.TruncateAt.END
-                      words.addView(name)
-                      words.addView(text(details[position], 12f, blue))
-                      box.addView(words, LinearLayout.LayoutParams(-1, -2))
-
-                      val video = pictures[position]
-                      if (video == null) {
-                          image.scaleType = ImageView.ScaleType.CENTER
-                          image.setImageResource(android.R.drawable.ic_media_play)
-                          return box
-                      }
-                      image.tag = video.id
-                      val saved = cache.get(video.id)
-                      image.setImageBitmap(saved)
-                      if (saved == null) worker.execute {
-                          val picture = thumbnail(video) ?: return@execute
-                          cache.put(video.id, picture)
-                          runOnUiThread { if (image.tag == video.id) image.setImageBitmap(picture) }
-                      }
-                      return box
-                  }
-              }
-
-              @Suppress("DEPRECATION")
-              private fun thumbnail(video: Video): Bitmap? = try {
-                  if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(video.uri, Size(240, 135), null)
-                  else MediaStore.Video.Thumbnails.getThumbnail(
-                      contentResolver, video.id, MediaStore.Video.Thumbnails.MINI_KIND, null)
-              } catch (e: Exception) {
-                  null
-              }
-
-              @Deprecated("Deprecated in Java")
-              override fun onBackPressed() {
-                  if (secret) {
-                      secret = false
-                      showList()
-                  } else if (openFolder != null) {
-                      openFolder = null
-                      search.setText("")
-                      showList()
-                  } else super.onBackPressed()
-              }
-
-              override fun onDestroy() {
-                  super.onDestroy()
-                  worker.shutdownNow()
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/PlayerActivity.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.app.Activity
-          import android.app.AlertDialog
-          import android.app.Dialog
-          import android.graphics.drawable.ColorDrawable
-          import android.media.MediaMetadataRetriever
-          import android.widget.ScrollView
-          import android.app.PictureInPictureParams
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.ActivityInfo
-          import android.content.res.ColorStateList
-          import android.content.res.Configuration
-          import android.graphics.Color
-          import android.graphics.drawable.GradientDrawable
-          import android.media.AudioManager
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.os.Handler
-          import android.os.Looper
-          import android.os.ParcelFileDescriptor
-          import android.provider.OpenableColumns
-          import android.view.Gravity
-          import android.view.MotionEvent
-          import android.view.View
-          import android.view.WindowInsets
-          import android.view.WindowInsetsController
-          import android.view.WindowManager
-          import android.widget.FrameLayout
-          import android.widget.ImageView
-          import android.widget.LinearLayout
-          import android.widget.SeekBar
-          import android.widget.TextView
-          import android.widget.Toast
-          import org.videolan.libvlc.LibVLC
-          import org.videolan.libvlc.Media
-          import org.videolan.libvlc.MediaPlayer
-          import org.videolan.libvlc.util.VLCVideoLayout
-          import java.io.File
-          import kotlin.math.abs
-
-          class PlayerActivity : Activity() {
-              companion object {
-                  private var current: PlayerActivity? = null
-                  fun pauseNow() { current?.let { if (it.player.isPlaying) it.player.pause() } }
-              }
-
-              private val blue = Color.parseColor("#22D3EE")
-              private val pink = Color.parseColor("#E040FB")
-
-              private lateinit var vlc: LibVLC
-              private lateinit var player: MediaPlayer
-              private lateinit var video: VLCVideoLayout
-              private lateinit var topBar: LinearLayout
-              private lateinit var bottomBar: LinearLayout
-              private lateinit var sideLeft: LinearLayout
-              private lateinit var sideRight: LinearLayout
-              private lateinit var seek: SeekBar
-              private lateinit var elapsed: TextView
-              private lateinit var total: TextView
-              private lateinit var titleView: TextView
-              private lateinit var info: TextView
-              private lateinit var unlock: ImageView
-              private lateinit var playButton: ImageView
-              private lateinit var muteButton: ImageView
-              private lateinit var speedButton: TextView
-              private lateinit var audio: AudioManager
-
-              private var file: ParcelFileDescriptor? = null
-              private var uris = listOf<Uri>()
-              private var index = 0
-              private var position = 0L
-              private var speed = 1.0f
-              private var locked = false
-              private var dragging = false
-              private var muted = false
-              private var ended = false
-              private var shownPlaying = false
-              private var subtitle: String? = null
-              private var subtitleAdded = false
-              private var scale = 0
-              private var loopMode = 2
-              private var pointA = -1L
-              private var pointB = -1L
-              private var night = false
-              private var mirror = false
-              private var hardware = true
-              private lateinit var nightView: View
-              private val scales = arrayOf(MediaPlayer.ScaleType.SURFACE_BEST_FIT, MediaPlayer.ScaleType.SURFACE_FILL,
-                  MediaPlayer.ScaleType.SURFACE_16_9, MediaPlayer.ScaleType.SURFACE_4_3, MediaPlayer.ScaleType.SURFACE_ORIGINAL)
-              private val scaleNames = arrayOf("Fit", "Fill", "16:9", "4:3", "100%")
-
-              private var downX = 0f
-              private var downY = 0f
-              private var mode = 0
-              private var startVolume = 0
-              private var startBrightness = 0.5f
-              private var startTime = 0L
-              private var target = 0L
-
-              private val handler = Handler(Looper.getMainLooper())
-              private val hideInfo = Runnable { info.visibility = View.GONE }
-              private val hideUnlock = Runnable { unlock.visibility = View.GONE }
-              private val autoHide = Runnable { if (player.isPlaying) showControls(false) }
-              private val tick = object : Runnable {
-                  override fun run() {
-                      if (pointB > 0 && player.time >= pointB) player.setTime(maxOf(0L, pointA))
-                      val length = player.length
-                      if (length > 0 && !dragging) {
-                          seek.progress = (player.time * 1000 / length).toInt()
-                          elapsed.text = clock(maxOf(0L, player.time))
-                          total.text = clock(length)
-                      }
-                      if (player.isPlaying != shownPlaying) {
-                          shownPlaying = player.isPlaying
-                          playButton.setImageDrawable(Icon(if (shownPlaying) "pause" else "play"))
-                      }
-                      handler.postDelayed(this, 250)
-                  }
-              }
-
-              override fun attachBaseContext(base: Context) {
-                  super.attachBaseContext(Lang.wrap(base))
-              }
-
-              private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-              private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
-                  setColor(color)
-                  cornerRadius = dp(radius).toFloat()
-              }
-
-              private fun scrim(top: Boolean) = GradientDrawable(
-                  if (top) GradientDrawable.Orientation.TOP_BOTTOM else GradientDrawable.Orientation.BOTTOM_TOP,
-                  intArrayOf(Color.argb(200, 0, 0, 0), Color.TRANSPARENT))
-
-              private fun icon(kind: String, action: () -> Unit): ImageView {
-                  val view = ImageView(this)
-                  view.setImageDrawable(Icon(kind))
-                  view.setPadding(dp(9), dp(9), dp(9), dp(9))
-                  view.setOnClickListener { showControls(true); action() }
-                  return view
-              }
-
-              private fun label(size: Float): TextView {
-                  val t = TextView(this)
-                  t.setTextColor(Color.WHITE)
-                  t.textSize = size
-                  return t
-              }
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                  current?.finish()
-                  current = this
-                  audio = getSystemService(AUDIO_SERVICE) as AudioManager
-                  loopMode = getSharedPreferences("look", MODE_PRIVATE).getInt("loop", 2)
-                  hardware = getSharedPreferences("look", MODE_PRIVATE).getBoolean("hw", true)
-
-                  val first = intent.data
-                  val listed = intent.getStringArrayExtra("uris")
-                  uris = if (listed != null) listed.map { Uri.parse(it) } else if (first != null) listOf(first) else listOf()
-                  index = savedInstanceState?.getInt("index") ?: intent.getIntExtra("index", 0)
-                  if (index !in uris.indices) index = 0
-                  subtitle = savedInstanceState?.getString("subtitle")
-                  speed = savedInstanceState?.getFloat("speed") ?: 1.0f
-                  if (uris.isNotEmpty()) position = prefs().getLong(uris[index].toString(), 0L)
-
-                  vlc = LibVLC(this)
-                  player = MediaPlayer(vlc)
-                  video = VLCVideoLayout(this)
-
-                  val touch = View(this)
-                  touch.setOnTouchListener { view, event -> gesture(view, event) }
-
-                  titleView = label(16f)
-                  titleView.maxLines = 1
-                  titleView.ellipsize = android.text.TextUtils.TruncateAt.END
-                  topBar = LinearLayout(this)
-                  topBar.gravity = Gravity.CENTER_VERTICAL
-                  topBar.background = scrim(true)
-                  topBar.setPadding(dp(20), dp(14), dp(20), dp(18))
-                  topBar.addView(icon("back") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                  topBar.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
-                  topBar.addView(icon("cc") { chooseSubtitle() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                  topBar.addView(icon("track") { chooseAudio() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                  topBar.addView(icon("more") { moreMenu() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-
-                  elapsed = label(13f)
-                  total = label(13f)
-                  elapsed.text = "0:00"
-                  total.text = "0:00"
-                  seek = SeekBar(this)
-                  seek.max = 1000
-                  seek.progressTintList = ColorStateList.valueOf(pink)
-                  seek.thumbTintList = ColorStateList.valueOf(blue)
-                  seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                          if (!fromUser) return
-                          val length = player.length
-                          player.setTime(length * value / 1000)
-                          elapsed.text = clock(length * value / 1000)
-                          showControls(true)
-                      }
-                      override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
-                      override fun onStopTrackingTouch(bar: SeekBar) { dragging = false }
-                  })
-                  val seekRow = LinearLayout(this)
-                  seekRow.gravity = Gravity.CENTER_VERTICAL
-                  seekRow.addView(elapsed)
-                  seekRow.addView(seek, LinearLayout.LayoutParams(0, -2, 1f))
-                  seekRow.addView(total)
-
-                  playButton = icon("play") { if (player.isPlaying) player.pause() else player.play() }
-                  playButton.setPadding(dp(14), dp(14), dp(14), dp(14))
-                  playButton.background = GradientDrawable().apply {
-                      setShape(GradientDrawable.OVAL)
-                      setColor(Color.argb(120, 20, 20, 60))
-                      setStroke(dp(2), blue)
-                  }
-                  speedButton = label(16f)
-                  speedButton.text = speedText(speed)
-                  speedButton.gravity = Gravity.CENTER
-                  speedButton.setPadding(dp(12), dp(8), dp(12), dp(8))
-                  speedButton.setOnClickListener { showControls(true); chooseSpeed() }
-
-                  val buttons = LinearLayout(this)
-                  buttons.gravity = Gravity.CENTER_VERTICAL
-                  buttons.addView(playButton, LinearLayout.LayoutParams(dp(58), dp(58)))
-                  buttons.addView(icon("prev") { go(-1) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { setMargins(dp(14), 0, 0, 0) })
-                  buttons.addView(icon("next") { go(1) }, LinearLayout.LayoutParams(dp(48), dp(48)))
-                  buttons.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                  buttons.addView(speedButton)
-                  buttons.addView(icon("ratio") {
-                      scale = (scale + 1) % scales.size
-                      player.setVideoScale(scales[scale])
-                      show(scaleNames[scale])
-                  }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                  if (Build.VERSION.SDK_INT >= 26) buttons.addView(icon("pip") { floating() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-
-                  bottomBar = LinearLayout(this)
-                  bottomBar.orientation = LinearLayout.VERTICAL
-                  bottomBar.background = scrim(false)
-                  bottomBar.setPadding(dp(20), dp(24), dp(20), dp(14))
-                  bottomBar.addView(seekRow, LinearLayout.LayoutParams(-1, -2))
-                  bottomBar.addView(buttons, LinearLayout.LayoutParams(-1, -2))
-
-                  muteButton = icon("volume") {
-                      muted = !muted
-                      player.setVolume(if (muted) 0 else 100)
-                      muteButton.setImageDrawable(Icon(if (muted) "mute" else "volume"))
-                  }
-                  muteButton.background = shape(Color.argb(150, 0, 0, 0), 10)
-                  val lockButton = icon("lock") { setLocked(true) }
-                  lockButton.background = shape(Color.argb(150, 0, 0, 0), 10)
-                  sideLeft = LinearLayout(this)
-                  sideLeft.orientation = LinearLayout.VERTICAL
-                  sideLeft.addView(muteButton, LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, 0, 0, dp(12)) })
-                  sideLeft.addView(lockButton, LinearLayout.LayoutParams(dp(46), dp(46)))
-
-                  val rotateButton = icon("rotate") { rotate() }
-                  rotateButton.background = shape(Color.argb(150, 0, 0, 0), 10)
-                  sideRight = LinearLayout(this)
-                  sideRight.addView(rotateButton, LinearLayout.LayoutParams(dp(46), dp(46)))
-
-                  info = label(22f)
-                  info.setPadding(dp(18), dp(10), dp(18), dp(10))
-                  info.background = shape(Color.argb(170, 0, 0, 0), 12)
-                  info.visibility = View.GONE
-
-                  unlock = ImageView(this)
-                  unlock.setImageDrawable(Icon("unlock"))
-                  unlock.setPadding(dp(12), dp(12), dp(12), dp(12))
-                  unlock.background = shape(Color.argb(190, 20, 20, 60), 14)
-                  unlock.visibility = View.GONE
-                  unlock.setOnClickListener { setLocked(false) }
-
-                  val root = FrameLayout(this)
-                  root.setBackgroundColor(Color.BLACK)
-                  root.layoutDirection = View.LAYOUT_DIRECTION_LTR
-                  root.addView(video)
-                  nightView = View(this)
-                  nightView.setBackgroundColor(Color.argb(110, 40, 20, 0))
-                  nightView.visibility = View.GONE
-                  root.addView(nightView, FrameLayout.LayoutParams(-1, -1))
-                  root.addView(touch)
-                  root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-                  root.addView(bottomBar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-                  root.addView(sideLeft, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
-                      .apply { setMargins(dp(24), 0, 0, 0) })
-                  root.addView(sideRight, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL)
-                      .apply { setMargins(0, 0, dp(24), 0) })
-                  root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-                  root.addView(unlock, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL)
-                      .apply { setMargins(dp(24), 0, 0, 0) })
-                  setContentView(root)
-                  immersive()
-
-                  player.setEventListener(MediaPlayer.EventListener { event ->
-                      if (event.type == MediaPlayer.Event.EncounteredError) {
-                          Toast.makeText(this, R.string.play_error, Toast.LENGTH_LONG).show()
-                      } else if (event.type == MediaPlayer.Event.Playing) {
-                          player.setRate(speed)
-                          player.setVolume(if (muted) 0 else 100)
-                          player.setVideoScale(scales[scale])
-                          addSubtitle()
-                      } else if (event.type == MediaPlayer.Event.EndReached) {
-                          ended = true
-                          handler.post { finished() }
-                      }
-                  })
-                  showControls(true)
-              }
-
-              private fun prefs() = getSharedPreferences("resume", MODE_PRIVATE)
-
-              private fun clock(ms: Long): String {
-                  val s = ms / 1000
-                  return String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-              }
-
-              private fun nameOf(uri: Uri): String {
-                  if (uri.scheme == "content") {
-                      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                          if (it.moveToFirst()) return it.getString(0) ?: ""
-                      }
-                  }
-                  return uri.lastPathSegment ?: ""
-              }
-
-              private fun immersive() {
-                  if (Build.VERSION.SDK_INT >= 28) {
-                      val params = window.attributes
-                      params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                      window.attributes = params
-                  }
-                  if (Build.VERSION.SDK_INT >= 30) {
-                      window.setDecorFitsSystemWindows(false)
-                      window.insetsController?.let {
-                          it.hide(WindowInsets.Type.systemBars())
-                          it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                      }
-                  } else {
-                      @Suppress("DEPRECATION")
-                      window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                  }
-              }
-
-              override fun onWindowFocusChanged(hasFocus: Boolean) {
-                  super.onWindowFocusChanged(hasFocus)
-                  if (hasFocus) immersive()
-              }
-
-              private fun showControls(show: Boolean) {
-                  val state = if (show && !locked) View.VISIBLE else View.GONE
-                  topBar.visibility = state
-                  bottomBar.visibility = state
-                  sideLeft.visibility = state
-                  sideRight.visibility = state
-                  handler.removeCallbacks(autoHide)
-                  if (state == View.VISIBLE) handler.postDelayed(autoHide, 4000)
-              }
-
-              private fun setLocked(value: Boolean) {
-                  locked = value
-                  showControls(!value)
-                  unlock.visibility = if (value) View.VISIBLE else View.GONE
-                  handler.removeCallbacks(hideUnlock)
-                  if (value) handler.postDelayed(hideUnlock, 2000)
-              }
-
-              private fun show(text: String) {
-                  info.text = text
-                  info.visibility = View.VISIBLE
-                  handler.removeCallbacks(hideInfo)
-                  handler.postDelayed(hideInfo, 800)
-              }
-
-              private fun speedText(value: Float) = String.format("%.1fx", value)
-
-              private fun chooseSpeed() {
-                  val text = label(24f)
-                  text.gravity = Gravity.CENTER
-                  text.text = speedText(speed)
-                  val bar = SeekBar(this)
-                  bar.max = 39
-                  bar.progress = Math.round(speed * 10) - 1
-                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
-                          speed = (value + 1) / 10f
-                          player.setRate(speed)
-                          text.text = speedText(speed)
-                          speedButton.text = speedText(speed)
-                      }
-                      override fun onStartTrackingTouch(b: SeekBar) {}
-                      override fun onStopTrackingTouch(b: SeekBar) {}
-                  })
-                  val box = LinearLayout(this)
-                  box.orientation = LinearLayout.VERTICAL
-                  box.setPadding(dp(16), dp(16), dp(16), dp(16))
-                  box.addView(text)
-                  box.addView(bar, LinearLayout.LayoutParams(-1, -2))
-                  AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                      .setView(box)
-                      .setNeutralButton("1.0x") { _, _ -> bar.progress = 9 }
-                      .setPositiveButton("OK", null)
-                      .show()
-              }
-
-              private fun chooseSubtitle() {
-                  val tracks: Array<MediaPlayer.TrackDescription> = player.spuTracks ?: emptyArray()
-                  val names = ArrayList<String>()
-                  names.add(getString(R.string.off))
-                  tracks.forEach { names.add(it.name) }
-                  names.add("+ " + getString(R.string.subtitle))
-                  AlertDialog.Builder(this)
-                      .setTitle("CC")
-                      .setItems(names.toTypedArray()) { _, which ->
-                          if (which == 0) player.setSpuTrack(-1)
-                          else if (which == names.size - 1) pickSubtitle()
-                          else player.setSpuTrack(tracks[which - 1].id)
-                      }
-                      .show()
-              }
-
-              private fun chooseAudio() {
-                  val tracks: Array<MediaPlayer.TrackDescription> = player.audioTracks ?: emptyArray()
-                  if (tracks.isEmpty()) return
-                  val names = tracks.map { it.name }.toTypedArray()
-                  AlertDialog.Builder(this)
-                      .setTitle("🎧")
-                      .setItems(names) { _, which -> player.setAudioTrack(tracks[which].id) }
-                      .show()
-              }
-
-              private fun key() = uris[index].toString()
-
-              private fun favorites(): MutableSet<String> =
-                  HashSet(getSharedPreferences("favs", MODE_PRIVATE).getStringSet("ids", emptySet()) ?: emptySet<String>())
-
-              private fun ring(view: ImageView, active: Boolean) {
-                  val circle = GradientDrawable()
-                  circle.setShape(GradientDrawable.OVAL)
-                  circle.setColor(if (active) Color.argb(110, 34, 211, 238) else Color.TRANSPARENT)
-                  circle.setStroke(dp(2), if (active) blue else Color.argb(200, 255, 255, 255))
-                  view.background = circle
-              }
-
-              private fun moreMenu() {
-                  val sheet = Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
-                  val column = LinearLayout(this)
-                  column.orientation = LinearLayout.VERTICAL
-                  column.setPadding(dp(16), dp(20), dp(16), dp(24))
-
-                  fun heading(name: String) {
-                      val t = label(14f)
-                      t.text = name
-                      t.setTextColor(Color.parseColor("#B0B0D0"))
-                      t.setPadding(dp(8), dp(16), 0, dp(6))
-                      column.addView(t)
-                  }
-
-                  fun cell(kind: String, name: String, active: Boolean, action: (ImageView) -> Unit): LinearLayout {
-                      val box = LinearLayout(this)
-                      box.orientation = LinearLayout.VERTICAL
-                      box.gravity = Gravity.CENTER_HORIZONTAL
-                      box.setPadding(0, dp(8), 0, dp(8))
-                      val image = ImageView(this)
-                      image.setImageDrawable(Icon(kind))
-                      image.setPadding(dp(14), dp(14), dp(14), dp(14))
-                      ring(image, active)
-                      box.addView(image, LinearLayout.LayoutParams(dp(56), dp(56)))
-                      val t = label(12f)
-                      t.text = name
-                      t.gravity = Gravity.CENTER
-                      val params = LinearLayout.LayoutParams(-2, -2)
-                      params.topMargin = dp(4)
-                      box.addView(t, params)
-                      box.setOnClickListener { action(image) }
-                      return box
-                  }
-
-                  fun row(vararg cells: View) {
-                      val r = LinearLayout(this)
-                      cells.forEach { r.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
-                      column.addView(r, LinearLayout.LayoutParams(-1, -2))
-                  }
-
-                  row(
-                      cell("track", "Audio track", false) { sheet.dismiss(); chooseAudio() },
-                      cell("eq", getString(R.string.equalizer), false) { sheet.dismiss(); Sound.equalizer(this, player) },
-                      cell("cast", "Cast", false) {
-                          try {
-                              startActivity(Intent("android.settings.CAST_SETTINGS"))
-                          } catch (e: Exception) {
-                              Toast.makeText(this, "Cast not available", Toast.LENGTH_SHORT).show()
-                          }
-                      },
-                      cell("share", "Share", false) { sheet.dismiss(); share() }
-                  )
-
-                  val isFavorite = favorites().contains(key())
-                  row(
-                      cell(if (isFavorite) "stard" else "star", "Favorite", isFavorite) { image ->
-                          val set = favorites()
-                          val now = if (set.contains(key())) { set.remove(key()); false } else { set.add(key()); true }
-                          getSharedPreferences("favs", MODE_PRIVATE).edit().putStringSet("ids", set).apply()
-                          image.setImageDrawable(Icon(if (now) "stard" else "star"))
-                          ring(image, now)
-                      },
-                      cell("bookmark", "Bookmark", false) { sheet.dismiss(); bookmarks() },
-                      cell("info", "File info", false) { sheet.dismiss(); fileInfo() },
-                      LinearLayout(this)
-                  )
-
-                  heading("Play settings")
-                  row(
-                      cell("ab", "AB Repeat", pointA >= 0) { image ->
-                          if (pointA < 0) {
-                              pointA = maxOf(0L, player.time)
-                              ring(image, true)
-                              Toast.makeText(this, "A  " + clock(pointA), Toast.LENGTH_SHORT).show()
-                          } else if (pointB < 0) {
-                              val end = player.time
-                              if (end > pointA) {
-                                  pointB = end
-                                  player.setTime(pointA)
-                                  Toast.makeText(this, "B  " + clock(pointB), Toast.LENGTH_SHORT).show()
-                              } else {
-                                  Toast.makeText(this, "B > A", Toast.LENGTH_SHORT).show()
-                              }
-                          } else {
-                              pointA = -1L
-                              pointB = -1L
-                              ring(image, false)
-                              Toast.makeText(this, "AB off", Toast.LENGTH_SHORT).show()
-                          }
-                      },
-                      cell("moon", "Night mode", night) { image ->
-                          night = !night
-                          nightView.visibility = if (night) View.VISIBLE else View.GONE
-                          ring(image, night)
-                      },
-                      cell("mirror", "Mirror mode", mirror) { image ->
-                          mirror = !mirror
-                          video.scaleX = if (mirror) -1f else 1f
-                          ring(image, mirror)
-                      },
-                      cell("timer", getString(R.string.sleep), false) { sheet.dismiss(); Sound.sleep(this) }
-                  )
-
-                  heading("Loop")
-                  val kinds = arrayOf("shuffle", "repeat1", "sequence", "noloop")
-                  val pill = LinearLayout(this)
-                  pill.background = shape(Color.argb(60, 255, 255, 255), 28)
-                  val pills = ArrayList<ImageView>()
-                  fun paintPills() {
-                      pills.forEachIndexed { i, v -> v.background = if (i == loopMode) shape(blue, 28) else null }
-                  }
-                  kinds.forEachIndexed { i, k ->
-                      val v = ImageView(this)
-                      v.setImageDrawable(Icon(k))
-                      v.setPadding(dp(14), dp(12), dp(14), dp(12))
-                      v.setOnClickListener {
-                          loopMode = i
-                          getSharedPreferences("look", MODE_PRIVATE).edit().putInt("loop", i).apply()
-                          paintPills()
-                      }
-                      pills.add(v)
-                      pill.addView(v, LinearLayout.LayoutParams(0, dp(52), 1f))
-                  }
-                  paintPills()
-                  column.addView(pill, LinearLayout.LayoutParams(-1, -2))
-
-                  heading("Brightness")
-                  val bright = SeekBar(this)
-                  bright.max = 100
-                  val now = window.attributes.screenBrightness
-                  bright.progress = ((if (now < 0) 0.5f else now) * 100).toInt()
-                  bright.progressTintList = ColorStateList.valueOf(blue)
-                  bright.thumbTintList = ColorStateList.valueOf(pink)
-                  bright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                      override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
-                          if (!fromUser) return
-                          val attributes = window.attributes
-                          attributes.screenBrightness = (value / 100f).coerceIn(0.02f, 1f)
-                          window.attributes = attributes
-                      }
-                      override fun onStartTrackingTouch(b: SeekBar) {}
-                      override fun onStopTrackingTouch(b: SeekBar) {}
-                  })
-                  column.addView(bright, LinearLayout.LayoutParams(-1, -2))
-
-                  heading("Decoder")
-                  val decoders = LinearLayout(this)
-                  val hw = label(16f)
-                  val sw = label(16f)
-                  hw.text = "HW Decoder"
-                  sw.text = "SW Decoder"
-                  hw.setPadding(dp(8), dp(8), dp(24), dp(8))
-                  sw.setPadding(dp(8), dp(8), dp(8), dp(8))
-                  fun paintDecoder() {
-                      hw.setTextColor(if (hardware) blue else Color.WHITE)
-                      sw.setTextColor(if (hardware) Color.WHITE else blue)
-                  }
-                  fun chooseDecoder(useHardware: Boolean) {
-                      if (hardware == useHardware) return
-                      hardware = useHardware
-                      getSharedPreferences("look", MODE_PRIVATE).edit().putBoolean("hw", hardware).apply()
-                      paintDecoder()
-                      position = maxOf(0L, player.time)
-                      player.stop()
-                      file?.close()
-                      file = null
-                      open()
-                  }
-                  hw.setOnClickListener { chooseDecoder(true) }
-                  sw.setOnClickListener { chooseDecoder(false) }
-                  paintDecoder()
-                  decoders.addView(hw)
-                  decoders.addView(sw)
-                  column.addView(decoders)
-
-                  val scroll = ScrollView(this)
-                  scroll.addView(column)
-                  sheet.setContentView(scroll)
-                  sheet.window?.let { w ->
-                      w.setBackgroundDrawable(ColorDrawable(Color.argb(240, 18, 18, 40)))
-                      w.decorView.setPadding(0, 0, 0, 0)
-                      w.setGravity(Gravity.BOTTOM)
-                      w.setLayout(-1, -2)
-                  }
-                  sheet.show()
-              }
-
-              private fun share() {
-                  val uri = uris[index]
-                  val send = Intent(Intent.ACTION_SEND)
-                  if (uri.scheme == "content") {
-                      send.type = "video/*"
-                      send.putExtra(Intent.EXTRA_STREAM, uri)
-                      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                  } else {
-                      send.type = "text/plain"
-                      send.putExtra(Intent.EXTRA_TEXT, uri.toString())
-                  }
-                  startActivity(Intent.createChooser(send, null))
-              }
-
-              private fun bookmarks() {
-                  val store = getSharedPreferences("marks", MODE_PRIVATE)
-                  val saved = (store.getStringSet(key(), emptySet()) ?: emptySet<String>())
-                      .mapNotNull { it.toLongOrNull() }.sorted()
-                  val names = ArrayList<String>()
-                  names.add("+ " + clock(maxOf(0L, player.time)))
-                  saved.forEach { names.add(clock(it)) }
-                  AlertDialog.Builder(this)
-                      .setTitle("Bookmark")
-                      .setItems(names.toTypedArray()) { _, which ->
-                          if (which == 0) {
-                              val set = HashSet(store.getStringSet(key(), emptySet()) ?: emptySet<String>())
-                              set.add(maxOf(0L, player.time).toString())
-                              store.edit().putStringSet(key(), set).apply()
-                              Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-                          } else {
-                              player.setTime(saved[which - 1])
-                          }
-                      }
-                      .setNeutralButton("Clear") { _, _ -> store.edit().remove(key()).apply() }
-                      .show()
-              }
-
-              private fun fileInfo() {
-                  val uri = uris[index]
-                  val lines = ArrayList<String>()
-                  lines.add(nameOf(uri))
-                  lines.add(clock(maxOf(0L, player.length)))
-                  if (uri.scheme == "content") {
-                      contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                          if (it.moveToFirst()) lines.add(String.format("%.1f MB", it.getLong(0) / 1048576.0))
-                      }
-                      try {
-                          val r = MediaMetadataRetriever()
-                          r.setDataSource(this, uri)
-                          val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                          val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                          if (w != null && h != null) lines.add(w + " x " + h)
-                          r.release()
-                      } catch (e: Exception) {
-                      }
-                  }
-                  AlertDialog.Builder(this)
-                      .setTitle("File info")
-                      .setMessage(lines.joinToString("\n"))
-                      .setPositiveButton("OK", null)
-                      .show()
-              }
-
-              private fun finished() {
-                  if (loopMode == 1 || (loopMode == 0 && uris.size < 2)) {
-                      restart()
-                  } else if (loopMode == 0) {
-                      var next = index
-                      while (next == index) next = (0 until uris.size).random()
-                      saveProgress()
-                      switchTo(next, false)
-                  } else if (loopMode == 2 && index < uris.size - 1) {
-                      saveProgress()
-                      switchTo(index + 1, false)
-                  } else {
-                      finish()
-                  }
-              }
-
-              private fun restart() {
-                  prefs().edit().remove(uris[index].toString()).apply()
-                  position = 0L
-                  ended = false
-                  player.stop()
-                  file?.close()
-                  file = null
-                  open()
-              }
-
-              private fun pickSubtitle() {
-                  val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                  pick.addCategory(Intent.CATEGORY_OPENABLE)
-                  pick.type = "*/*"
-                  startActivityForResult(pick, 2)
-              }
-
-              override fun onActivityResult(request: Int, result: Int, data: Intent?) {
-                  super.onActivityResult(request, result, data)
-                  val uri = data?.data ?: return
-                  if (request != 2 || result != RESULT_OK) return
-                  try {
-                      val copy = File(cacheDir, "subtitle.srt")
-                      contentResolver.openInputStream(uri)?.use { input ->
-                          copy.outputStream().use { output -> input.copyTo(output) }
-                      }
-                      subtitle = copy.absolutePath
-                      subtitleAdded = false
-                      if (player.isPlaying) addSubtitle()
-                  } catch (e: Exception) {
-                      Toast.makeText(this, e.message ?: "Error", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              private fun addSubtitle() {
-                  val path = subtitle ?: return
-                  if (subtitleAdded) return
-                  // 0 = subtitle track
-                  subtitleAdded = player.addSlave(0, Uri.fromFile(File(path)), true)
-              }
-
-              private fun floating() {
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      try {
-                          enterPictureInPictureMode(PictureInPictureParams.Builder().build())
-                      } catch (e: Exception) {
-                          Toast.makeText(this, e.message ?: "Error", Toast.LENGTH_LONG).show()
-                      }
-                  }
-              }
-
-              override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
-                  super.onPictureInPictureModeChanged(inPip, config)
-                  info.visibility = View.GONE
-                  showControls(!inPip)
-              }
-
-              private fun rotate() {
-                  requestedOrientation =
-                      if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
-                          ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                      else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-              }
-
-              private fun gesture(view: View, e: MotionEvent): Boolean {
-                  if (locked) {
-                      if (e.action == MotionEvent.ACTION_UP) setLocked(true)
-                      return true
-                  }
-                  val dx = e.x - downX
-                  val dy = downY - e.y
-                  when (e.action) {
-                      MotionEvent.ACTION_DOWN -> {
-                          downX = e.x
-                          downY = e.y
-                          mode = 0
-                          startTime = player.time
-                          startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-                          val current = window.attributes.screenBrightness
-                          startBrightness = if (current < 0) 0.5f else current
-                      }
-                      MotionEvent.ACTION_MOVE -> {
-                          if (mode == 0 && (abs(dx) > 40 || abs(dy) > 40)) {
-                              mode = if (abs(dx) > abs(dy)) 1 else if (downX > view.width / 2) 2 else 3
-                          }
-                          if (mode == 1) {
-                              target = (startTime + (dx / view.width * 90000).toLong())
-                                  .coerceIn(0L, maxOf(0L, player.length))
-                              show(clock(target))
-                          } else if (mode == 2) {
-                              val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                              val volume = (startVolume + dy / view.height * max).toInt().coerceIn(0, max)
-                              audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
-                              show("🔊 " + volume * 100 / max + "%")
-                          } else if (mode == 3) {
-                              val attributes = window.attributes
-                              attributes.screenBrightness = (startBrightness + dy / view.height).coerceIn(0.02f, 1f)
-                              window.attributes = attributes
-                              show("☀ " + (attributes.screenBrightness * 100).toInt() + "%")
-                          }
-                      }
-                      MotionEvent.ACTION_UP -> {
-                          if (mode == 1) player.setTime(target)
-                          if (mode == 0) showControls(topBar.visibility != View.VISIBLE)
-                      }
-                  }
-                  return true
-              }
-
-              @Deprecated("Deprecated in Java")
-              override fun onBackPressed() {
-                  if (locked) setLocked(true) else super.onBackPressed()
-              }
-
-              private fun saveProgress() {
-                  if (uris.isEmpty()) return
-                  if (player.time > 0) position = player.time
-                  val length = player.length
-                  val key = uris[index].toString()
-                  val store = prefs().edit()
-                  if (ended || (length > 0 && position > length - 5000)) store.remove(key)
-                  else store.putLong(key, position)
-                  store.apply()
-              }
-
-              private fun go(step: Int, save: Boolean = true) {
-                  switchTo(index + step, save)
-              }
-
-              private fun switchTo(next: Int, save: Boolean) {
-                  if (next < 0 || next >= uris.size) return
-                  if (save) saveProgress()
-                  index = next
-                  position = prefs().getLong(uris[index].toString(), 0L)
-                  ended = false
-                  pointA = -1L
-                  pointB = -1L
-                  subtitle = null
-                  subtitleAdded = false
-                  player.stop()
-                  file?.close()
-                  file = null
-                  open()
-              }
-
-              private fun open() {
-                  val uri = uris[index]
-                  val media = if (uri.scheme == "content") {
-                      file = contentResolver.openFileDescriptor(uri, "r")
-                      val descriptor = file?.fileDescriptor ?: return finish()
-                      Media(vlc, descriptor)
-                  } else Media(vlc, uri)
-                  media.setHWDecoderEnabled(hardware, false)
-                  media.addOption(":start-time=" + position / 1000)
-                  player.media = media
-                  media.release()
-                  Sound.apply(this, player)
-                  player.play()
-                  titleView.text = nameOf(uri)
-              }
-
-              override fun onSaveInstanceState(out: Bundle) {
-                  super.onSaveInstanceState(out)
-                  out.putFloat("speed", speed)
-                  out.putString("subtitle", subtitle)
-                  out.putInt("index", index)
-              }
-
-              override fun onStart() {
-                  super.onStart()
-                  if (uris.isEmpty()) return finish()
-                  stopService(Intent(this, MusicService::class.java))
-                  player.attachViews(video, null, true, false)
-                  subtitleAdded = false
-                  open()
-                  handler.post(tick)
-              }
-
-              override fun onStop() {
-                  super.onStop()
-                  handler.removeCallbacks(tick)
-                  saveProgress()
-                  player.stop()
-                  player.detachViews()
-                  file?.close()
-                  file = null
-              }
-
-              override fun onDestroy() {
-                  super.onDestroy()
-                  if (current === this) current = null
-                  handler.removeCallbacksAndMessages(null)
-                  player.release()
-                  vlc.release()
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/res/mipmap-anydpi-v26
-          cat > src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'END_OF_FILE'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@android:color/black" />
-              <foreground>
-                  <inset android:drawable="@drawable/icon_image" android:inset="14%" />
-              </foreground>
-          </adaptive-icon>
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/MusicService.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
-          import android.content.BroadcastReceiver
-          import android.content.Context
-          import android.content.Intent
-          import android.content.IntentFilter
-          import android.media.AudioManager
-          import android.media.MediaMetadata
-          import android.media.session.MediaSession
-          import android.media.session.PlaybackState
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import android.os.ParcelFileDescriptor
-          import org.videolan.libvlc.LibVLC
-          import org.videolan.libvlc.Media
-          import org.videolan.libvlc.MediaPlayer
-
-          class Song(val uri: Uri, val name: String, val artist: String, val duration: Long)
-
-          class MusicService : Service() {
-              companion object {
-                  var songs = listOf<Song>()
-                  var index = 0
-                  var now: String? = null
-                  var playing = false
-                  var changed: (() -> Unit)? = null
-                  var active: MediaPlayer? = null
-              }
-
-              private lateinit var vlc: LibVLC
-              private lateinit var player: MediaPlayer
-              private lateinit var audio: AudioManager
-              private lateinit var session: MediaSession
-              private var file: ParcelFileDescriptor? = null
-              private var resumeAfterFocus = false
-              private var failures = 0
-              private val handler = Handler(Looper.getMainLooper())
-
-              private val focus = AudioManager.OnAudioFocusChangeListener { change ->
-                  if (change == AudioManager.AUDIOFOCUS_GAIN) {
-                      if (resumeAfterFocus) resume()
-                      resumeAfterFocus = false
-                  } else if (playing) {
-                      resumeAfterFocus = change != AudioManager.AUDIOFOCUS_LOSS
-                      pause()
-                  }
-              }
-
-              private val unplugged = object : BroadcastReceiver() {
-                  override fun onReceive(context: Context, intent: Intent) {
-                      if (playing) pause()
-                  }
-              }
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun attachBaseContext(base: Context) {
-                  super.attachBaseContext(Lang.wrap(base))
-              }
-
-              override fun onCreate() {
-                  super.onCreate()
-                  audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                  vlc = LibVLC(this)
-                  player = MediaPlayer(vlc)
-                  session = MediaSession(this, "CRKPlayer")
-                  session.setCallback(object : MediaSession.Callback() {
-                      override fun onPlay() { resume() }
-                      override fun onPause() { pause() }
-                      override fun onSkipToNext() { move(1) }
-                      override fun onSkipToPrevious() { move(-1) }
-                      override fun onStop() { stopSelf() }
-                  })
-                  session.isActive = true
-                  active = player
-                  player.setEventListener(MediaPlayer.EventListener { event ->
-                      if (event.type == MediaPlayer.Event.Playing) {
-                          failures = 0
-                      } else if (event.type == MediaPlayer.Event.EndReached) {
-                          handler.post { move(1) }
-                      } else if (event.type == MediaPlayer.Event.EncounteredError) {
-                          failures++
-                          handler.post { if (failures < 3) move(1) else stopSelf() }
-                      }
-                  })
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      getSystemService(NotificationManager::class.java).createNotificationChannel(
-                          NotificationChannel("music", "Music", NotificationManager.IMPORTANCE_LOW))
-                  }
-                  registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
-              }
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (songs.isEmpty()) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  when (intent?.action) {
-                      "play" -> start()
-                      "toggle" -> if (playing) pause() else resume()
-                      "next" -> move(1)
-                      "previous" -> move(-1)
-                      "stop" -> stopSelf()
-                  }
-                  return START_NOT_STICKY
-              }
-
-              private fun start() {
-                  val song = songs.getOrNull(index) ?: return stopSelf()
-                  now = song.name
-                  playing = true
-                  report()
-                  session.setMetadata(MediaMetadata.Builder()
-                      .putString(MediaMetadata.METADATA_KEY_TITLE, song.name)
-                      .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist)
-                      .build())
-                  startForeground(1, note())
-                  audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-                  try {
-                      player.stop()
-                      file?.close()
-                      file = contentResolver.openFileDescriptor(song.uri, "r")
-                      val media = Media(vlc, file!!.fileDescriptor)
-                      player.media = media
-                      media.release()
-                      Sound.apply(this, player)
-                      player.play()
-                  } catch (e: Exception) {
-                      stopSelf()
-                  }
-                  changed?.invoke()
-              }
-
-              private fun move(step: Int) {
-                  if (songs.isEmpty()) return
-                  index = (index + step + songs.size) % songs.size
-                  start()
-              }
-
-              private fun pause() {
-                  player.pause()
-                  playing = false
-                  update()
-              }
-
-              private fun resume() {
-                  audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-                  player.play()
-                  playing = true
-                  update()
-              }
-
-              private fun report() {
-                  val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-                      PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
-                      PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP
-                  val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-                  session.setPlaybackState(PlaybackState.Builder().setActions(actions)
-                      .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
-              }
-
-              private fun update() {
-                  report()
-                  getSystemService(NotificationManager::class.java).notify(1, note())
-                  changed?.invoke()
-              }
-
-              private fun action(name: String, code: Int): PendingIntent = PendingIntent.getService(
-                  this, code, Intent(this, MusicService::class.java).setAction(name),
-                  PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
-              @Suppress("DEPRECATION")
-              private fun note(): Notification {
-                  val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "music")
-                      else Notification.Builder(this)
-                  val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
-                      PendingIntent.FLAG_IMMUTABLE)
-                  return builder
-                      .setSmallIcon(android.R.drawable.ic_media_play)
-                      .setContentTitle(now)
-                      .setContentText("CRK Player")
-                      .setContentIntent(open)
-                      .setOnlyAlertOnce(true)
-                      .setVisibility(Notification.VISIBILITY_PUBLIC)
-                      .addAction(android.R.drawable.ic_media_previous, "Previous", action("previous", 1))
-                      .addAction(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                          "Play or pause", action("toggle", 2))
-                      .addAction(android.R.drawable.ic_media_next, "Next", action("next", 3))
-                      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", action("stop", 4))
-                      .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
-                          .setShowActionsInCompactView(0, 1, 2))
-                      .build()
-              }
-
-              override fun onDestroy() {
-                  super.onDestroy()
-                  handler.removeCallbacksAndMessages(null)
-                  unregisterReceiver(unplugged)
-                  audio.abandonAudioFocus(focus)
-                  active = null
-                  session.release()
-                  player.stop()
-                  player.release()
-                  vlc.release()
-                  file?.close()
-                  now = null
-                  playing = false
-                  changed?.invoke()
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/Sound.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.app.Activity
-          import android.app.AlertDialog
-          import android.content.Context
-          import android.content.Intent
-          import android.os.Handler
-          import android.os.Looper
-          import android.widget.LinearLayout
-          import android.widget.ScrollView
-          import android.widget.SeekBar
-          import android.widget.TextView
-          import android.widget.Toast
-          import org.videolan.libvlc.MediaPlayer
-
-          object Sound {
-              private val theme = android.R.style.Theme_DeviceDefault_Dialog_Alert
-
-              private fun store(context: Context) = context.getSharedPreferences("sound", Context.MODE_PRIVATE)
-
-              private fun load(context: Context): MediaPlayer.Equalizer {
-                  val equalizer = MediaPlayer.Equalizer.create()
-                  val saved = store(context)
-                  equalizer.setPreAmp(saved.getFloat("pre", 0f))
-                  for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
-                      equalizer.setAmp(band, saved.getFloat("band$band", 0f))
-                  }
-                  return equalizer
-              }
-
-              fun apply(context: Context, player: MediaPlayer) {
-                  if (store(context).getBoolean("on", false)) player.setEqualizer(load(context))
-                  else player.setEqualizer(null)
-              }
-
-              fun equalizer(activity: Activity, player: MediaPlayer) {
-                  val current = load(activity)
-                  val box = LinearLayout(activity)
-                  box.orientation = LinearLayout.VERTICAL
-                  box.setPadding(32, 16, 32, 16)
-                  for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
-                      val hz = MediaPlayer.Equalizer.getBandFrequency(band).toInt()
-                      val name = TextView(activity)
-                      name.text = if (hz >= 1000) "" + hz / 1000 + " kHz" else "$hz Hz"
-                      box.addView(name)
-                      val bar = SeekBar(activity)
-                      bar.max = 40
-                      bar.progress = current.getAmp(band).toInt() + 20
-                      bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                          override fun onProgressChanged(b: SeekBar, value: Int, fromUser: Boolean) {
-                              if (!fromUser) return
-                              store(activity).edit().putBoolean("on", true).putFloat("band$band", value - 20f).apply()
-                              apply(activity, player)
-                          }
-                          override fun onStartTrackingTouch(b: SeekBar) {}
-                          override fun onStopTrackingTouch(b: SeekBar) {}
-                      })
-                      box.addView(bar, LinearLayout.LayoutParams(-1, -2))
-                  }
-                  val scroll = ScrollView(activity)
-                  scroll.addView(box)
-                  AlertDialog.Builder(activity, theme)
-                      .setTitle(R.string.equalizer)
-                      .setView(scroll)
-                      .setPositiveButton("OK", null)
-                      .setNegativeButton(R.string.off) { _, _ ->
-                          store(activity).edit().clear().apply()
-                          apply(activity, player)
-                      }
-                      .setNeutralButton(R.string.presets) { _, _ -> presets(activity, player) }
-                      .show()
-              }
-
-              private fun presets(activity: Activity, player: MediaPlayer) {
-                  val names = Array(MediaPlayer.Equalizer.getPresetCount()) { MediaPlayer.Equalizer.getPresetName(it) }
-                  AlertDialog.Builder(activity, theme)
-                      .setTitle(R.string.presets)
-                      .setItems(names) { _, which ->
-                          val chosen = MediaPlayer.Equalizer.createFromPreset(which)
-                          val edit = store(activity).edit()
-                          edit.putBoolean("on", true).putFloat("pre", chosen.preAmp)
-                          for (band in 0 until MediaPlayer.Equalizer.getBandCount()) {
-                              edit.putFloat("band$band", chosen.getAmp(band))
-                          }
-                          edit.apply()
-                          apply(activity, player)
-                          equalizer(activity, player)
-                      }
-                      .show()
-              }
-
-              private val handler = Handler(Looper.getMainLooper())
-              private var pending: Runnable? = null
-
-              fun sleep(activity: Activity) {
-                  val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
-                  val names = Array(minutes.size) { if (it == 0) activity.getString(R.string.off) else "" + minutes[it] + " min" }
-                  AlertDialog.Builder(activity, theme)
-                      .setTitle(R.string.sleep)
-                      .setItems(names) { _, which ->
-                          pending?.let { handler.removeCallbacks(it) }
-                          pending = null
-                          if (which > 0) {
-                              val app = activity.applicationContext
-                              val task = Runnable {
-                                  app.stopService(Intent(app, MusicService::class.java))
-                                  PlayerActivity.pauseNow()
-                                  pending = null
-                              }
-                              pending = task
-                              handler.postDelayed(task, minutes[which] * 60000L)
-                          }
-                          Toast.makeText(activity, activity.getString(R.string.sleep) + ": " + names[which], Toast.LENGTH_SHORT).show()
-                      }
-                      .show()
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/res/values-bn
-          cat > src/main/res/values-bn/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">খুঁজুন</string>
-              <string name="videos">ভিডিও</string>
-              <string name="folders">ফোল্ডার</string>
-              <string name="music">সঙ্গীত</string>
-              <string name="about">তথ্য</string>
-              <string name="language">ভাষা</string>
-              <string name="video_count">%1$dটি ভিডিও</string>
-              <string name="private_title">ব্যক্তিগত</string>
-              <string name="set_pin">নতুন PIN সেট করুন</string>
-              <string name="enter_pin">PIN লিখুন</string>
-              <string name="pin_digits">4+ সংখ্যা</string>
-              <string name="pin_short">PIN-এ অন্তত 4টি সংখ্যা লাগবে</string>
-              <string name="wrong_pin">ভুল PIN</string>
-              <string name="hide">ব্যক্তিগত ফোল্ডারে লুকান</string>
-              <string name="unhide">আবার দেখান</string>
-              <string name="cancel">বাতিল</string>
-              <string name="equalizer">ইকুয়ালাইজার</string>
-              <string name="sleep">স্লিপ টাইমার</string>
-              <string name="presets">প্রিসেট</string>
-              <string name="off">বন্ধ</string>
-              <string name="subtitle">সাবটাইটেল</string>
-              <string name="floating">ভাসমান</string>
-              <string name="allow">অনুগ্রহ করে অনুমতি দিন</string>
-              <string name="no_videos">কোনো ভিডিও পাওয়া যায়নি</string>
-              <string name="play_error">এই ভিডিওটি চালানো যায়নি</string>
-              <string name="play_link">লিঙ্ক থেকে চালান</string>
-              <string name="extract">অডিও বের করুন</string>
-              <string name="extracting">অডিও বের করা হচ্ছে…</string>
-              <string name="saved">Music/CRK Player-এ সেভ হয়েছে</string>
-              <string name="not_supported">এই ভিডিও থেকে অডিও বের করা যায়নি</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-mr
-          cat > src/main/res/values-mr/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">शोधा</string>
-              <string name="videos">व्हिडिओ</string>
-              <string name="folders">फोल्डर</string>
-              <string name="music">संगीत</string>
-              <string name="about">माहिती</string>
-              <string name="language">भाषा</string>
-              <string name="video_count">%1$d व्हिडिओ</string>
-              <string name="private_title">खाजगी</string>
-              <string name="set_pin">नवीन PIN तयार करा</string>
-              <string name="enter_pin">PIN टाका</string>
-              <string name="pin_digits">4+ अंक</string>
-              <string name="pin_short">PIN मध्ये किमान 4 अंक हवेत</string>
-              <string name="wrong_pin">चुकीचा PIN</string>
-              <string name="hide">खाजगी फोल्डरमध्ये लपवा</string>
-              <string name="unhide">पुन्हा दाखवा</string>
-              <string name="cancel">रद्द करा</string>
-              <string name="equalizer">इक्वलायझर</string>
-              <string name="sleep">स्लीप टायमर</string>
-              <string name="presets">प्रीसेट</string>
-              <string name="off">बंद</string>
-              <string name="subtitle">सबटायटल</string>
-              <string name="floating">फ्लोटिंग</string>
-              <string name="allow">कृपया परवानगी द्या</string>
-              <string name="no_videos">व्हिडिओ सापडले नाहीत</string>
-              <string name="play_error">हा व्हिडिओ चालू शकला नाही</string>
-              <string name="play_link">लिंकवरून चालवा</string>
-              <string name="extract">ऑडिओ काढा</string>
-              <string name="extracting">ऑडिओ काढत आहे…</string>
-              <string name="saved">Music/CRK Player मध्ये सेव्ह झाले</string>
-              <string name="not_supported">या व्हिडिओमधून ऑडिओ काढता आला नाही</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-ta
-          cat > src/main/res/values-ta/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">தேடு</string>
-              <string name="videos">வீடியோக்கள்</string>
-              <string name="folders">கோப்புறைகள்</string>
-              <string name="music">இசை</string>
-              <string name="about">பற்றி</string>
-              <string name="language">மொழி</string>
-              <string name="video_count">%1$d வீடியோக்கள்</string>
-              <string name="private_title">தனிப்பட்டவை</string>
-              <string name="set_pin">புதிய PIN அமைக்கவும்</string>
-              <string name="enter_pin">PIN உள்ளிடவும்</string>
-              <string name="pin_digits">4+ இலக்கங்கள்</string>
-              <string name="pin_short">PIN-க்கு குறைந்தது 4 இலக்கங்கள் தேவை</string>
-              <string name="wrong_pin">தவறான PIN</string>
-              <string name="hide">தனிப்பட்ட கோப்புறையில் மறை</string>
-              <string name="unhide">மீண்டும் காட்டு</string>
-              <string name="cancel">ரத்து</string>
-              <string name="equalizer">ஈக்வலைசர்</string>
-              <string name="sleep">ஸ்லீப் டைமர்</string>
-              <string name="presets">முன்னமைவுகள்</string>
-              <string name="off">ஆஃப்</string>
-              <string name="subtitle">வசனம்</string>
-              <string name="floating">மிதக்கும் சாளரம்</string>
-              <string name="allow">அனுமதி வழங்கவும்</string>
-              <string name="no_videos">வீடியோக்கள் இல்லை</string>
-              <string name="play_error">இந்த வீடியோவை இயக்க முடியவில்லை</string>
-              <string name="play_link">இணைப்பிலிருந்து இயக்கு</string>
-              <string name="extract">ஆடியோவைப் பிரி</string>
-              <string name="extracting">ஆடியோ பிரிக்கப்படுகிறது…</string>
-              <string name="saved">Music/CRK Player-இல் சேமிக்கப்பட்டது</string>
-              <string name="not_supported">இந்த வீடியோவிலிருந்து ஆடியோவைப் பிரிக்க முடியவில்லை</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-te
-          cat > src/main/res/values-te/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">వెతకండి</string>
-              <string name="videos">వీడియోలు</string>
-              <string name="folders">ఫోల్డర్లు</string>
-              <string name="music">సంగీతం</string>
-              <string name="about">గురించి</string>
-              <string name="language">భాష</string>
-              <string name="video_count">%1$d వీడియోలు</string>
-              <string name="private_title">ప్రైవేట్</string>
-              <string name="set_pin">కొత్త PIN సెట్ చేయండి</string>
-              <string name="enter_pin">PIN నమోదు చేయండి</string>
-              <string name="pin_digits">4+ అంకెలు</string>
-              <string name="pin_short">PINకు కనీసం 4 అంకెలు కావాలి</string>
-              <string name="wrong_pin">తప్పు PIN</string>
-              <string name="hide">ప్రైవేట్ ఫోల్డర్‌లో దాచండి</string>
-              <string name="unhide">తిరిగి చూపండి</string>
-              <string name="cancel">రద్దు</string>
-              <string name="equalizer">ఈక్వలైజర్</string>
-              <string name="sleep">స్లీప్ టైమర్</string>
-              <string name="presets">ప్రీసెట్‌లు</string>
-              <string name="off">ఆఫ్</string>
-              <string name="subtitle">ఉపశీర్షిక</string>
-              <string name="floating">ఫ్లోటింగ్</string>
-              <string name="allow">దయచేసి అనుమతి ఇవ్వండి</string>
-              <string name="no_videos">వీడియోలు కనబడలేదు</string>
-              <string name="play_error">ఈ వీడియో ప్లే కాలేదు</string>
-              <string name="play_link">లింక్ నుండి ప్లే చేయండి</string>
-              <string name="extract">ఆడియో తీయండి</string>
-              <string name="extracting">ఆడియో తీస్తున్నాం…</string>
-              <string name="saved">Music/CRK Playerలో సేవ్ అయింది</string>
-              <string name="not_supported">ఈ వీడియో నుండి ఆడియో తీయలేకపోయాం</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-gu
-          cat > src/main/res/values-gu/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">શોધો</string>
-              <string name="videos">વિડિઓ</string>
-              <string name="folders">ફોલ્ડર</string>
-              <string name="music">સંગીત</string>
-              <string name="about">વિશે</string>
-              <string name="language">ભાષા</string>
-              <string name="video_count">%1$d વિડિઓ</string>
-              <string name="private_title">ખાનગી</string>
-              <string name="set_pin">નવો PIN બનાવો</string>
-              <string name="enter_pin">PIN દાખલ કરો</string>
-              <string name="pin_digits">4+ અંક</string>
-              <string name="pin_short">PINમાં ઓછામાં ઓછા 4 અંક જોઈએ</string>
-              <string name="wrong_pin">ખોટો PIN</string>
-              <string name="hide">ખાનગી ફોલ્ડરમાં છુપાવો</string>
-              <string name="unhide">ફરી બતાવો</string>
-              <string name="cancel">રદ કરો</string>
-              <string name="equalizer">ઇક્વલાઇઝર</string>
-              <string name="sleep">સ્લીપ ટાઇમર</string>
-              <string name="presets">પ્રીસેટ</string>
-              <string name="off">બંધ</string>
-              <string name="subtitle">સબટાઇટલ</string>
-              <string name="floating">ફ્લોટિંગ</string>
-              <string name="allow">કૃપા કરીને પરવાનગી આપો</string>
-              <string name="no_videos">કોઈ વિડિઓ મળ્યો નથી</string>
-              <string name="play_error">આ વિડિઓ ચાલી શક્યો નહીં</string>
-              <string name="play_link">લિંકથી ચલાવો</string>
-              <string name="extract">ઑડિઓ કાઢો</string>
-              <string name="extracting">ઑડિઓ કાઢી રહ્યા છીએ…</string>
-              <string name="saved">Music/CRK Playerમાં સેવ થયું</string>
-              <string name="not_supported">આ વિડિઓમાંથી ઑડિઓ નીકળી શક્યો નહીં</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-kn
-          cat > src/main/res/values-kn/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">ಹುಡುಕಿ</string>
-              <string name="videos">ವೀಡಿಯೊಗಳು</string>
-              <string name="folders">ಫೋಲ್ಡರ್‌ಗಳು</string>
-              <string name="music">ಸಂಗೀತ</string>
-              <string name="about">ಕುರಿತು</string>
-              <string name="language">ಭಾಷೆ</string>
-              <string name="video_count">%1$d ವೀಡಿಯೊಗಳು</string>
-              <string name="private_title">ಖಾಸಗಿ</string>
-              <string name="set_pin">ಹೊಸ PIN ರಚಿಸಿ</string>
-              <string name="enter_pin">PIN ನಮೂದಿಸಿ</string>
-              <string name="pin_digits">4+ ಅಂಕಿಗಳು</string>
-              <string name="pin_short">PINಗೆ ಕನಿಷ್ಠ 4 ಅಂಕಿಗಳು ಬೇಕು</string>
-              <string name="wrong_pin">ತಪ್ಪು PIN</string>
-              <string name="hide">ಖಾಸಗಿ ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಮರೆಮಾಡಿ</string>
-              <string name="unhide">ಮತ್ತೆ ತೋರಿಸಿ</string>
-              <string name="cancel">ರದ್ದುಮಾಡಿ</string>
-              <string name="equalizer">ಈಕ್ವಲೈಜರ್</string>
-              <string name="sleep">ಸ್ಲೀಪ್ ಟೈಮರ್</string>
-              <string name="presets">ಪ್ರಿಸೆಟ್‌ಗಳು</string>
-              <string name="off">ಆಫ್</string>
-              <string name="subtitle">ಉಪಶೀರ್ಷಿಕೆ</string>
-              <string name="floating">ಫ್ಲೋಟಿಂಗ್</string>
-              <string name="allow">ದಯವಿಟ್ಟು ಅನುಮತಿ ನೀಡಿ</string>
-              <string name="no_videos">ವೀಡಿಯೊಗಳು ಸಿಗಲಿಲ್ಲ</string>
-              <string name="play_error">ಈ ವೀಡಿಯೊ ಪ್ಲೇ ಆಗಲಿಲ್ಲ</string>
-              <string name="play_link">ಲಿಂಕ್‌ನಿಂದ ಪ್ಲೇ ಮಾಡಿ</string>
-              <string name="extract">ಆಡಿಯೊ ತೆಗೆಯಿರಿ</string>
-              <string name="extracting">ಆಡಿಯೊ ತೆಗೆಯಲಾಗುತ್ತಿದೆ…</string>
-              <string name="saved">Music/CRK Player ನಲ್ಲಿ ಉಳಿಸಲಾಗಿದೆ</string>
-              <string name="not_supported">ಈ ವೀಡಿಯೊದಿಂದ ಆಡಿಯೊ ತೆಗೆಯಲಾಗಲಿಲ್ಲ</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-ml
-          cat > src/main/res/values-ml/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">തിരയുക</string>
-              <string name="videos">വീഡിയോകൾ</string>
-              <string name="folders">ഫോൾഡറുകൾ</string>
-              <string name="music">സംഗീതം</string>
-              <string name="about">വിവരം</string>
-              <string name="language">ഭാഷ</string>
-              <string name="video_count">%1$d വീഡിയോകൾ</string>
-              <string name="private_title">സ്വകാര്യം</string>
-              <string name="set_pin">പുതിയ PIN സജ്ജമാക്കുക</string>
-              <string name="enter_pin">PIN നൽകുക</string>
-              <string name="pin_digits">4+ അക്കങ്ങൾ</string>
-              <string name="pin_short">PIN-ന് കുറഞ്ഞത് 4 അക്കങ്ങൾ വേണം</string>
-              <string name="wrong_pin">തെറ്റായ PIN</string>
-              <string name="hide">സ്വകാര്യ ഫോൾഡറിൽ ഒളിപ്പിക്കുക</string>
-              <string name="unhide">വീണ്ടും കാണിക്കുക</string>
-              <string name="cancel">റദ്ദാക്കുക</string>
-              <string name="equalizer">ഇക്വലൈസർ</string>
-              <string name="sleep">സ്ലീപ്പ് ടൈമർ</string>
-              <string name="presets">പ്രീസെറ്റുകൾ</string>
-              <string name="off">ഓഫ്</string>
-              <string name="subtitle">സബ്ടൈറ്റിൽ</string>
-              <string name="floating">ഫ്ലോട്ടിംഗ്</string>
-              <string name="allow">ദയവായി അനുമതി നൽകുക</string>
-              <string name="no_videos">വീഡിയോകളൊന്നും കണ്ടെത്തിയില്ല</string>
-              <string name="play_error">ഈ വീഡിയോ പ്ലേ ചെയ്യാനായില്ല</string>
-              <string name="play_link">ലിങ്കിൽ നിന്ന് പ്ലേ ചെയ്യുക</string>
-              <string name="extract">ഓഡിയോ വേർതിരിക്കുക</string>
-              <string name="extracting">ഓഡിയോ വേർതിരിക്കുന്നു…</string>
-              <string name="saved">Music/CRK Player-ൽ സേവ് ചെയ്തു</string>
-              <string name="not_supported">ഈ വീഡിയോയിൽ നിന്ന് ഓഡിയോ വേർതിരിക്കാനായില്ല</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-pa
-          cat > src/main/res/values-pa/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">ਖੋਜੋ</string>
-              <string name="videos">ਵੀਡੀਓ</string>
-              <string name="folders">ਫੋਲਡਰ</string>
-              <string name="music">ਸੰਗੀਤ</string>
-              <string name="about">ਜਾਣਕਾਰੀ</string>
-              <string name="language">ਭਾਸ਼ਾ</string>
-              <string name="video_count">%1$d ਵੀਡੀਓ</string>
-              <string name="private_title">ਨਿੱਜੀ</string>
-              <string name="set_pin">ਨਵਾਂ PIN ਬਣਾਓ</string>
-              <string name="enter_pin">PIN ਪਾਓ</string>
-              <string name="pin_digits">4+ ਅੰਕ</string>
-              <string name="pin_short">PIN ਵਿੱਚ ਘੱਟੋ-ਘੱਟ 4 ਅੰਕ ਹੋਣ</string>
-              <string name="wrong_pin">ਗਲਤ PIN</string>
-              <string name="hide">ਨਿੱਜੀ ਫੋਲਡਰ ਵਿੱਚ ਲੁਕਾਓ</string>
-              <string name="unhide">ਮੁੜ ਦਿਖਾਓ</string>
-              <string name="cancel">ਰੱਦ ਕਰੋ</string>
-              <string name="equalizer">ਇਕੁਅਲਾਈਜ਼ਰ</string>
-              <string name="sleep">ਸਲੀਪ ਟਾਈਮਰ</string>
-              <string name="presets">ਪ੍ਰੀਸੈੱਟ</string>
-              <string name="off">ਬੰਦ</string>
-              <string name="subtitle">ਸਬਟਾਈਟਲ</string>
-              <string name="floating">ਫਲੋਟਿੰਗ</string>
-              <string name="allow">ਕਿਰਪਾ ਕਰਕੇ ਇਜਾਜ਼ਤ ਦਿਓ</string>
-              <string name="no_videos">ਕੋਈ ਵੀਡੀਓ ਨਹੀਂ ਮਿਲੀ</string>
-              <string name="play_error">ਇਹ ਵੀਡੀਓ ਨਹੀਂ ਚੱਲ ਸਕੀ</string>
-              <string name="play_link">ਲਿੰਕ ਤੋਂ ਚਲਾਓ</string>
-              <string name="extract">ਆਡੀਓ ਕੱਢੋ</string>
-              <string name="extracting">ਆਡੀਓ ਕੱਢੀ ਜਾ ਰਹੀ ਹੈ…</string>
-              <string name="saved">Music/CRK Player ਵਿੱਚ ਸੇਵ ਹੋ ਗਈ</string>
-              <string name="not_supported">ਇਸ ਵੀਡੀਓ ਤੋਂ ਆਡੀਓ ਨਹੀਂ ਨਿਕਲ ਸਕੀ</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-es
-          cat > src/main/res/values-es/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">Buscar</string>
-              <string name="videos">Videos</string>
-              <string name="folders">Carpetas</string>
-              <string name="music">Música</string>
-              <string name="about">Acerca de</string>
-              <string name="language">Idioma</string>
-              <string name="video_count">%1$d videos</string>
-              <string name="private_title">Privado</string>
-              <string name="set_pin">Crea un PIN</string>
-              <string name="enter_pin">Ingresa el PIN</string>
-              <string name="pin_digits">4+ dígitos</string>
-              <string name="pin_short">El PIN necesita 4 dígitos o más</string>
-              <string name="wrong_pin">PIN incorrecto</string>
-              <string name="hide">Ocultar en carpeta privada</string>
-              <string name="unhide">Mostrar de nuevo</string>
-              <string name="cancel">Cancelar</string>
-              <string name="equalizer">Ecualizador</string>
-              <string name="sleep">Temporizador</string>
-              <string name="presets">Ajustes</string>
-              <string name="off">Apagado</string>
-              <string name="subtitle">Subtítulos</string>
-              <string name="floating">Flotante</string>
-              <string name="allow">Permite el acceso</string>
-              <string name="no_videos">No hay videos</string>
-              <string name="play_error">No se pudo reproducir el video</string>
-              <string name="play_link">Reproducir desde enlace</string>
-              <string name="extract">Extraer audio</string>
-              <string name="extracting">Extrayendo audio…</string>
-              <string name="saved">Guardado en Music/CRK Player</string>
-              <string name="not_supported">No se pudo extraer el audio de este video</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-ar
-          cat > src/main/res/values-ar/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">بحث</string>
-              <string name="videos">الفيديوهات</string>
-              <string name="folders">المجلدات</string>
-              <string name="music">الموسيقى</string>
-              <string name="about">حول</string>
-              <string name="language">اللغة</string>
-              <string name="video_count">%1$d فيديو</string>
-              <string name="private_title">خاص</string>
-              <string name="set_pin">أنشئ رمز PIN</string>
-              <string name="enter_pin">أدخل رمز PIN</string>
-              <string name="pin_digits">4 أرقام أو أكثر</string>
-              <string name="pin_short">يجب أن يتكون الرمز من 4 أرقام على الأقل</string>
-              <string name="wrong_pin">رمز خاطئ</string>
-              <string name="hide">إخفاء في المجلد الخاص</string>
-              <string name="unhide">إظهار</string>
-              <string name="cancel">إلغاء</string>
-              <string name="equalizer">معادل الصوت</string>
-              <string name="sleep">مؤقت النوم</string>
-              <string name="presets">إعدادات جاهزة</string>
-              <string name="off">إيقاف</string>
-              <string name="subtitle">الترجمة</string>
-              <string name="floating">نافذة عائمة</string>
-              <string name="allow">يرجى السماح بالوصول</string>
-              <string name="no_videos">لا توجد فيديوهات</string>
-              <string name="play_error">تعذر تشغيل هذا الفيديو</string>
-              <string name="play_link">تشغيل من رابط</string>
-              <string name="extract">استخراج الصوت</string>
-              <string name="extracting">جارٍ استخراج الصوت…</string>
-              <string name="saved">تم الحفظ في Music/CRK Player</string>
-              <string name="not_supported">تعذر استخراج الصوت من هذا الفيديو</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-in
-          cat > src/main/res/values-in/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">Cari</string>
-              <string name="videos">Video</string>
-              <string name="folders">Folder</string>
-              <string name="music">Musik</string>
-              <string name="about">Tentang</string>
-              <string name="language">Bahasa</string>
-              <string name="video_count">%1$d video</string>
-              <string name="private_title">Pribadi</string>
-              <string name="set_pin">Buat PIN baru</string>
-              <string name="enter_pin">Masukkan PIN</string>
-              <string name="pin_digits">4+ angka</string>
-              <string name="pin_short">PIN harus 4 angka atau lebih</string>
-              <string name="wrong_pin">PIN salah</string>
-              <string name="hide">Sembunyikan di folder pribadi</string>
-              <string name="unhide">Tampilkan lagi</string>
-              <string name="cancel">Batal</string>
-              <string name="equalizer">Ekualiser</string>
-              <string name="sleep">Timer tidur</string>
-              <string name="presets">Preset</string>
-              <string name="off">Mati</string>
-              <string name="subtitle">Subtitel</string>
-              <string name="floating">Mengambang</string>
-              <string name="allow">Harap izinkan akses</string>
-              <string name="no_videos">Tidak ada video</string>
-              <string name="play_error">Video ini tidak dapat diputar</string>
-              <string name="play_link">Putar dari tautan</string>
-              <string name="extract">Ekstrak audio</string>
-              <string name="extracting">Mengekstrak audio…</string>
-              <string name="saved">Disimpan di Music/CRK Player</string>
-              <string name="not_supported">Audio tidak dapat diekstrak dari video ini</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/res/values-pt
-          cat > src/main/res/values-pt/strings.xml <<'END_OF_FILE'
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <string name="search">Pesquisar</string>
-              <string name="videos">Vídeos</string>
-              <string name="folders">Pastas</string>
-              <string name="music">Música</string>
-              <string name="about">Sobre</string>
-              <string name="language">Idioma</string>
-              <string name="video_count">%1$d vídeos</string>
-              <string name="private_title">Privado</string>
-              <string name="set_pin">Crie um PIN</string>
-              <string name="enter_pin">Digite o PIN</string>
-              <string name="pin_digits">4+ dígitos</string>
-              <string name="pin_short">O PIN precisa de 4 dígitos ou mais</string>
-              <string name="wrong_pin">PIN incorreto</string>
-              <string name="hide">Ocultar na pasta privada</string>
-              <string name="unhide">Mostrar novamente</string>
-              <string name="cancel">Cancelar</string>
-              <string name="equalizer">Equalizador</string>
-              <string name="sleep">Timer de sono</string>
-              <string name="presets">Predefinições</string>
-              <string name="off">Desligado</string>
-              <string name="subtitle">Legendas</string>
-              <string name="floating">Flutuante</string>
-              <string name="allow">Permita o acesso</string>
-              <string name="no_videos">Nenhum vídeo encontrado</string>
-              <string name="play_error">Não foi possível reproduzir o vídeo</string>
-              <string name="play_link">Reproduzir de um link</string>
-              <string name="extract">Extrair áudio</string>
-              <string name="extracting">Extraindo áudio…</string>
-              <string name="saved">Salvo em Music/CRK Player</string>
-              <string name="not_supported">Não foi possível extrair o áudio deste vídeo</string>
-          </resources>
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/Lang.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.app.Activity
-          import android.app.AlertDialog
-          import android.content.Context
-          import android.content.res.Configuration
-          import java.util.Locale
-
-          object Lang {
-              private val codes = arrayOf("", "en", "hi", "bn", "mr", "ta", "te", "gu", "kn", "ml", "pa", "es", "ar", "in", "pt")
-              private val names = arrayOf("Auto", "English", "हिन्दी", "বাংলা", "मराठी", "தமிழ்", "తెలుగు", "ગુજરાતી",
-                  "ಕನ್ನಡ", "മലയാളം", "ਪੰਜਾਬੀ", "Español", "العربية", "Indonesia", "Português")
-
-              fun wrap(base: Context): Context {
-                  val code = base.getSharedPreferences("look", Context.MODE_PRIVATE).getString("lang", "") ?: ""
-                  if (code.isEmpty()) return base
-                  val config = Configuration(base.resources.configuration)
-                  config.setLocale(Locale(code))
-                  return base.createConfigurationContext(config)
-              }
-
-              fun choose(activity: Activity) {
-                  AlertDialog.Builder(activity)
-                      .setTitle(R.string.language)
-                      .setItems(names) { _, which ->
-                          activity.getSharedPreferences("look", Context.MODE_PRIVATE)
-                              .edit().putString("lang", codes[which]).apply()
-                          activity.recreate()
-                      }
-                      .show()
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/Extract.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.content.ContentValues
-          import android.content.Context
-          import android.media.MediaCodec
-          import android.media.MediaExtractor
-          import android.media.MediaFormat
-          import android.media.MediaMuxer
-          import android.net.Uri
-          import android.os.Build
-          import android.provider.MediaStore
-          import java.nio.ByteBuffer
-
-          // Copies the AAC audio track of a video into an m4a file without re-encoding.
-          object Extract {
-              fun audio(context: Context, video: Uri, name: String): Boolean {
-                  if (Build.VERSION.SDK_INT < 29) return false
-                  val resolver = context.contentResolver
-                  val extractor = MediaExtractor()
-                  var output: Uri? = null
-                  try {
-                      resolver.openFileDescriptor(video, "r")!!.use { extractor.setDataSource(it.fileDescriptor) }
-                      val track = (0 until extractor.trackCount).firstOrNull {
-                          extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm"
-                      } ?: return false
-                      val format = extractor.getTrackFormat(track)
-                      extractor.selectTrack(track)
-
-                      val values = ContentValues()
-                      values.put(MediaStore.MediaColumns.DISPLAY_NAME, name.substringBeforeLast('.') + ".m4a")
-                      values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
-                      values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/CRK Player")
-                      values.put(MediaStore.MediaColumns.IS_PENDING, 1)
-                      val target = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-                      output = target
-
-                      resolver.openFileDescriptor(target, "rw")!!.use { file ->
-                          val muxer = MediaMuxer(file.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                          try {
-                              val out = muxer.addTrack(format)
-                              muxer.start()
-                              val buffer = ByteBuffer.allocate(1 shl 20)
-                              val info = MediaCodec.BufferInfo()
-                              while (true) {
-                                  val size = extractor.readSampleData(buffer, 0)
-                                  if (size < 0) break
-                                  val key = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
-                                  info.set(0, size, extractor.sampleTime,
-                                      if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                                  muxer.writeSampleData(out, buffer, info)
-                                  extractor.advance()
-                              }
-                              muxer.stop()
-                          } finally {
-                              muxer.release()
-                          }
-                      }
-
-                      val done = ContentValues()
-                      done.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                      resolver.update(target, done, null, null)
-                      return true
-                  } catch (e: Exception) {
-                      output?.let { resolver.delete(it, null, null) }
-                      return false
-                  } finally {
-                      extractor.release()
-                  }
-              }
-          }
-          END_OF_FILE
-          mkdir -p src/main/java/com/crk/player
-          cat > src/main/java/com/crk/player/Icon.kt <<'END_OF_FILE'
-          package com.crk.player
-
-          import android.graphics.Canvas
-          import android.graphics.Color
-          import android.graphics.ColorFilter
-          import android.graphics.Paint
-          import android.graphics.Path
-          import android.graphics.PixelFormat
-          import android.graphics.RectF
-          import android.graphics.drawable.Drawable
-
-          // Simple white icons drawn in code on a 24 x 24 grid.
-          class Icon(private val kind: String) : Drawable() {
-              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-              private val box = RectF()
-
-              private fun fill() { paint.style = Paint.Style.FILL }
-              private fun line() { paint.style = Paint.Style.STROKE }
-
-              private fun triangle(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
-                  val p = Path()
-                  p.moveTo(x1, y1)
-                  p.lineTo(x2, y2)
-                  p.lineTo(x3, y3)
-                  p.close()
-                  c.drawPath(p, paint)
-              }
-
-              private fun speaker(c: Canvas) {
-                  val p = Path()
-                  p.moveTo(4f, 9f)
-                  p.lineTo(8f, 9f)
-                  p.lineTo(13f, 5f)
-                  p.lineTo(13f, 19f)
-                  p.lineTo(8f, 15f)
-                  p.lineTo(4f, 15f)
-                  p.close()
-                  fill()
-                  c.drawPath(p, paint)
-              }
-
-              private fun shackle(c: Canvas, left: Float, bottom: Float) {
-                  val p = Path()
-                  p.moveTo(left, bottom)
-                  p.lineTo(left, 8f)
-                  p.arcTo(RectF(left, 4f, left + 8f, 12f), 180f, 180f)
-                  p.lineTo(left + 8f, 11f)
-                  line()
-                  c.drawPath(p, paint)
-              }
-
-              private fun star(c: Canvas, filled: Boolean) {
-                  val p = Path()
-                  for (i in 0 until 10) {
-                      val r = if (i % 2 == 0) 9.5 else 4.2
-                      val a = Math.toRadians(-90.0 + 36.0 * i)
-                      val x = (12 + r * Math.cos(a)).toFloat()
-                      val y = (12.8 + r * Math.sin(a)).toFloat()
-                      if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-                  }
-                  p.close()
-                  if (filled) fill() else line()
-                  c.drawPath(p, paint)
-              }
-
-              override fun draw(c: Canvas) {
-                  val size = minOf(bounds.width(), bounds.height()).toFloat()
-                  c.save()
-                  c.translate(bounds.exactCenterX() - size / 2, bounds.exactCenterY() - size / 2)
-                  c.scale(size / 24f, size / 24f)
-                  paint.color = Color.WHITE
-                  paint.strokeWidth = 2f
-                  paint.strokeCap = Paint.Cap.ROUND
-                  paint.strokeJoin = Paint.Join.ROUND
-                  when (kind) {
-                      "play" -> { fill(); triangle(c, 8f, 5f, 19f, 12f, 8f, 19f) }
-                      "pause" -> { fill(); c.drawRect(6f, 5f, 10f, 19f, paint); c.drawRect(14f, 5f, 18f, 19f, paint) }
-                      "next" -> { fill(); triangle(c, 6f, 5f, 16f, 12f, 6f, 19f); c.drawRect(17f, 5f, 19.5f, 19f, paint) }
-                      "prev" -> { fill(); triangle(c, 18f, 5f, 8f, 12f, 18f, 19f); c.drawRect(4.5f, 5f, 7f, 19f, paint) }
-                      "back" -> {
-                          line()
-                          c.drawLine(20f, 12f, 5f, 12f, paint)
-                          c.drawLine(5f, 12f, 11f, 6f, paint)
-                          c.drawLine(5f, 12f, 11f, 18f, paint)
-                      }
-                      "lock" -> {
-                          fill(); box.set(5f, 11f, 19f, 21f); c.drawRoundRect(box, 2f, 2f, paint)
-                          shackle(c, 8f, 11f)
-                      }
-                      "unlock" -> {
-                          fill(); box.set(5f, 11f, 19f, 21f); c.drawRoundRect(box, 2f, 2f, paint)
-                          shackle(c, 11f, 11f)
-                      }
-                      "volume" -> {
-                          speaker(c)
-                          line()
-                          box.set(9f, 7f, 19f, 17f); c.drawArc(box, -45f, 90f, false, paint)
-                          box.set(7f, 4f, 23f, 20f); c.drawArc(box, -45f, 90f, false, paint)
-                      }
-                      "mute" -> {
-                          speaker(c)
-                          line()
-                          c.drawLine(16f, 9f, 22f, 15f, paint)
-                          c.drawLine(22f, 9f, 16f, 15f, paint)
-                      }
-                      "rotate" -> {
-                          line()
-                          box.set(4f, 4f, 20f, 20f); c.drawArc(box, 40f, 290f, false, paint)
-                          box.set(9.5f, 8f, 14.5f, 16f); c.drawRoundRect(box, 1f, 1f, paint)
-                      }
-                      "cc" -> {
-                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 3f, 3f, paint)
-                          fill(); paint.textSize = 8f; paint.textAlign = Paint.Align.CENTER
-                          paint.isFakeBoldText = true
-                          c.drawText("CC", 12f, 14.8f, paint)
-                          paint.isFakeBoldText = false
-                      }
-                      "track" -> {
-                          line(); box.set(5f, 3f, 19f, 17f); c.drawArc(box, 180f, 180f, false, paint)
-                          fill()
-                          box.set(4f, 12f, 8f, 19f); c.drawRoundRect(box, 1.5f, 1.5f, paint)
-                          box.set(16f, 12f, 20f, 19f); c.drawRoundRect(box, 1.5f, 1.5f, paint)
-                      }
-                      "ratio" -> {
-                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 2f, 2f, paint)
-                          val p = Path()
-                          p.moveTo(6f, 11f); p.lineTo(6f, 8f); p.lineTo(9f, 8f)
-                          p.moveTo(18f, 13f); p.lineTo(18f, 16f); p.lineTo(15f, 16f)
-                          c.drawPath(p, paint)
-                      }
-                      "pip" -> {
-                          line(); box.set(3f, 5f, 21f, 19f); c.drawRoundRect(box, 2f, 2f, paint)
-                          fill(); box.set(12f, 12f, 19f, 17f); c.drawRoundRect(box, 1f, 1f, paint)
-                      }
-                      "eq" -> {
-                          line()
-                          c.drawLine(7f, 4f, 7f, 20f, paint)
-                          c.drawLine(12f, 4f, 12f, 20f, paint)
-                          c.drawLine(17f, 4f, 17f, 20f, paint)
-                          fill()
-                          c.drawCircle(7f, 9f, 2.6f, paint)
-                          c.drawCircle(12f, 15f, 2.6f, paint)
-                          c.drawCircle(17f, 8f, 2.6f, paint)
-                      }
-                      "share" -> {
-                          line()
-                          val p = Path()
-                          p.moveTo(13f, 5f); p.lineTo(5f, 5f); p.lineTo(5f, 19f); p.lineTo(19f, 19f); p.lineTo(19f, 12f)
-                          c.drawPath(p, paint)
-                          c.drawLine(11f, 13f, 20f, 4f, paint)
-                          val h = Path()
-                          h.moveTo(14f, 4f); h.lineTo(20f, 4f); h.lineTo(20f, 10f)
-                          c.drawPath(h, paint)
-                      }
-                      "star" -> star(c, false)
-                      "stard" -> star(c, true)
-                      "bookmark" -> {
-                          line()
-                          val p = Path()
-                          p.moveTo(7f, 4f); p.lineTo(17f, 4f); p.lineTo(17f, 20f); p.lineTo(12f, 16f); p.lineTo(7f, 20f)
-                          p.close()
-                          c.drawPath(p, paint)
-                      }
-                      "ab" -> {
-                          line(); box.set(4f, 7f, 20f, 17f); c.drawRoundRect(box, 3f, 3f, paint)
-                          fill(); paint.textSize = 6f; paint.textAlign = Paint.Align.CENTER
-                          c.drawText("A", 6f, 6f, paint)
-                          c.drawText("B", 18f, 22f, paint)
-                      }
-                      "moon" -> {
-                          val a = Path(); a.addCircle(12f, 12f, 8f, Path.Direction.CW)
-                          val b = Path(); b.addCircle(16.5f, 9f, 7f, Path.Direction.CW)
-                          a.op(b, Path.Op.DIFFERENCE)
-                          fill(); c.drawPath(a, paint)
-                      }
-                      "mirror" -> {
-                          line()
-                          c.drawLine(12f, 3f, 12f, 21f, paint)
-                          val l = Path(); l.moveTo(9f, 8f); l.lineTo(9f, 18f); l.lineTo(3f, 18f); l.close()
-                          val r = Path(); r.moveTo(15f, 8f); r.lineTo(15f, 18f); r.lineTo(21f, 18f); r.close()
-                          c.drawPath(l, paint); c.drawPath(r, paint)
-                      }
-                      "timer" -> {
-                          line(); c.drawCircle(12f, 13f, 8f, paint)
-                          c.drawLine(12f, 13f, 12f, 8.5f, paint)
-                          c.drawLine(12f, 13f, 15f, 15f, paint)
-                          c.drawLine(9.5f, 3f, 14.5f, 3f, paint)
-                      }
-                      "shuffle" -> {
-                          line()
-                          val a = Path(); a.moveTo(3f, 7f); a.lineTo(8f, 7f); a.lineTo(15f, 17f); a.lineTo(19f, 17f)
-                          val b = Path(); b.moveTo(3f, 17f); b.lineTo(8f, 17f); b.lineTo(15f, 7f); b.lineTo(19f, 7f)
-                          c.drawPath(a, paint); c.drawPath(b, paint)
-                          val h1 = Path(); h1.moveTo(17f, 14f); h1.lineTo(20f, 17f); h1.lineTo(17f, 20f)
-                          val h2 = Path(); h2.moveTo(17f, 4f); h2.lineTo(20f, 7f); h2.lineTo(17f, 10f)
-                          c.drawPath(h1, paint); c.drawPath(h2, paint)
-                      }
-                      "repeat1" -> {
-                          line(); box.set(3f, 6f, 21f, 18f); c.drawRoundRect(box, 5f, 5f, paint)
-                          fill(); paint.textSize = 9f; paint.textAlign = Paint.Align.CENTER; paint.isFakeBoldText = true
-                          c.drawText("1", 12f, 15.2f, paint)
-                          paint.isFakeBoldText = false
-                      }
-                      "sequence" -> {
-                          line()
-                          c.drawLine(3f, 7f, 13f, 7f, paint)
-                          c.drawLine(3f, 12f, 13f, 12f, paint)
-                          c.drawLine(3f, 17f, 10f, 17f, paint)
-                          c.drawLine(18f, 5f, 18f, 17f, paint)
-                          val h = Path(); h.moveTo(15f, 14f); h.lineTo(18f, 17f); h.lineTo(21f, 14f)
-                          c.drawPath(h, paint)
-                      }
-                      "noloop" -> {
-                          line(); box.set(3f, 6f, 21f, 18f); c.drawRoundRect(box, 5f, 5f, paint)
-                          c.drawLine(4f, 21f, 20f, 3f, paint)
-                      }
-                      "info" -> {
-                          line(); c.drawCircle(12f, 12f, 9f, paint)
-                          c.drawLine(12f, 11f, 12f, 17f, paint)
-                          fill(); c.drawCircle(12f, 7.6f, 1.3f, paint)
-                      }
-                      "cast" -> {
-                          line()
-                          val p = Path()
-                          p.moveTo(3f, 8f); p.lineTo(3f, 5f); p.lineTo(21f, 5f); p.lineTo(21f, 19f); p.lineTo(14f, 19f)
-                          c.drawPath(p, paint)
-                          box.set(-2f, 14f, 8f, 24f); c.drawArc(box, -90f, 90f, false, paint)
-                          box.set(-7f, 9f, 13f, 29f); c.drawArc(box, -90f, 90f, false, paint)
-                          fill(); c.drawCircle(4f, 18f, 1.5f, paint)
-                      }
-                      "more" -> {
-                          fill()
-                          c.drawCircle(12f, 5f, 2f, paint)
-                          c.drawCircle(12f, 12f, 2f, paint)
-                          c.drawCircle(12f, 19f, 2f, paint)
-                      }
-                  }
-                  c.restore()
-              }
-
-              override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-              override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter }
-              @Deprecated("Deprecated in Java")
-              override fun getOpacity() = PixelFormat.TRANSLUCENT
-          }
-          END_OF_FILE
+          base64 -d <<'END_OF_ARCHIVE' | tar xz
+          H4sIAMxlGmsC/+y9a3cbx7Eoms/8FSPcnXMwCQWCD1ESo0f4gCRs87UISo5PdhbWEBiSCPEKBqCk
+          KFrLcmJbia/vXvvmKj5xfI6Pt2mZpm2KpqUdea8c6YP/hPwNa/+C8xNuVXX3THdPzwOUrB0n0rIJ
+          YKa7uru6urq6qrrKc7vdWnPDy210nGrd/d638S8P/yYnJugT/umf+fH8qP+dno/mT544+T0r/73n
+          8K/ndZ0ONP+9v89/7Xpvo9ZccJrOhttwm13rhtVx2y2v1m11aq4HPzdarY26m7V/ZDWcbbc5C4U6
+          Th1/M5JZJgjLrU4Xn1o3rZtDVbftNqtus3J9xfVa9V631jpSEwSs02p1lzutn7uVbq7pNFzrrJWZ
+          XXlpue5cdzuZoe+9+Pc0/9gc5tqdVtvtdGE6/hPWf35yXFv/o+Nj+Rfr/3n8c5rVTqtWzfU8d5p9
+          /cnZbqfnDrU6G3xPyP18u+F0Nryzx3/SuDa28WLF/S39W+vV6tVvc/NPXv+jo5MT+v4/Njb5Yv0/
+          v/0fNuEhC/7Vqlam0mrkBFdw2u16reLg/p2xtt2OB1+szKncidxYxq+AnOLnbnet4wCg3FarW681
+          BQSp1mjudG5sIjN0c4i/423inu61nYrLmq50tnJtvrfja3jWrtXdUnXLGp+gJ1V33enVu7Ot5npt
+          gwPBf1Jni1UzMPzXqDUR2NiE/wQIYMPtSi3gP97v2VbVtUbH9ceLKIjAkMYDuE2of8Ny1moXavUu
+          lLIyTqcxOXF8+5STGaYfLrw8vn3SyYBUgzVuygNcamPHPWk8XqvXqbiz8BrGtFar17rXrX90tp0r
+          rAu5K4WVUnFpsTx6UhtJ6iqsA2zG/PYtYPerBAclrdGT2FtJpCOJjc19o10ngY5Qzuhgu1Z1W3XH
+          n/+pem1tu1457tTrU+O5yVwe5/8F1/3r+ed1KiMNWLgjfPcHMb227nrd3LVG/Tnx//HRUf38Nz42
+          ceIF/38e/86ch4kWXO0scLR8xoJV3qqCUuBsptddP34qc/7c0JkGpwsLije9Kb68z2Y2u9321MiI
+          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
+          AgA=
+          END_OF_ARCHIVE
       - name: Add app icon
         run: |
           mkdir -p src/main/res/drawable-nodpi src/main/res/mipmap
